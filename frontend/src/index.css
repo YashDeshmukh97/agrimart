@@ -1,0 +1,37 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: 'Plus Jakarta Sans', 'Inter', 'Noto Sans Devanagari', system-ui, sans-serif;
+  }
+
+  body {
+    background-color: #F8F9F4;
+    color: #16241D;
+  }
+}
+
+@layer components {
+  .mm-card {
+    @apply rounded-2xl border border-forest-100 bg-white shadow-card;
+  }
+
+  .mm-btn-primary {
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-forest px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-forest-600 focus:outline-none focus:ring-2 focus:ring-forest-400 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .mm-btn-secondary {
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-forest-200 bg-white px-5 py-2.5 text-sm font-semibold text-forest transition hover:bg-forest-50 focus:outline-none focus:ring-2 focus:ring-leaf focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .mm-btn-gold {
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gold px-5 py-2.5 text-sm font-bold text-forest-900 shadow-sm transition hover:bg-gold-300 focus:outline-none focus:ring-2 focus:ring-gold-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .mm-input {
+    @apply w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-forest focus:outline-none focus:ring-2 focus:ring-forest/20;
+  }
+}

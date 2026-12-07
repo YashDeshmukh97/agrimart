@@ -1,0 +1,514 @@
+import React, { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { AlertCircle, ArrowLeft, Crosshair, Loader2, Plus, X } from 'lucide-react';
+import { ApiError } from '../../api/client';
+import { createCrop } from '../../api/crops';
+import { DashboardLayout } from '../../components/layout/DashboardLayout';
+import { PageHeader } from '../../components/ui/PageHeader';
+import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
+import { ROUTES } from '../../routes/routeConfig';
+import { CropQualityGrade, CropUnit } from '../../types';
+
+interface CropFormState {
+  cropName: string;
+  category: string;
+  variety: string;
+  quantity: string;
+  unit: CropUnit;
+  minPricePerUnit: string;
+  qualityGrade: CropQualityGrade;
+  harvestDate: string;
+  availableUntil: string;
+  status: 'active' | 'draft';
+  state: string;
+  district: string;
+  latitude: string;
+  longitude: string;
+  description: string;
+}
+
+export const AddCropPage: React.FC = () => {
+  const { user } = useAuth();
+  const { showToast } = useToast();
+  const navigate = useNavigate();
+
+  const [form, setForm] = useState<CropFormState>({
+    cropName: '',
+    category: 'Vegetables',
+    variety: '',
+    quantity: '',
+    unit: 'quintal',
+    minPricePerUnit: '',
+    qualityGrade: 'A',
+    harvestDate: new Date().toISOString().slice(0, 10),
+    availableUntil: '',
+    status: 'active',
+    state: user?.state ?? 'Maharashtra',
+    district: user?.district ?? '',
+    latitude: '',
+    longitude: '',
+    description: '',
+  });
+  const [imageInput, setImageInput] = useState('');
+  const [imageUrls, setImageUrls] = useState<string[]>([]);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [locating, setLocating] = useState(false);
+
+  const handleUseGps = () => {
+    if (!navigator.geolocation) {
+      showToast({
+        type: 'warning',
+        title: 'Geolocation Unavailable',
+        description: 'Enter latitude and longitude manually if desired.',
+      });
+      return;
+    }
+
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setForm((prev) => ({
+          ...prev,
+          latitude: pos.coords.latitude.toFixed(6),
+          longitude: pos.coords.longitude.toFixed(6),
+        }));
+        setLocating(false);
+      },
+      () => {
+        setLocating(false);
+        showToast({
+          type: 'warning',
+          title: 'Location Permission Denied',
+          description: 'Could not detect GPS coordinates automatically.',
+        });
+      },
+      { timeout: 8000 }
+    );
+  };
+
+  const handleAddImageUrl = () => {
+    const trimmed = imageInput.trim();
+    if (!trimmed) return;
+    if (!trimmed.startsWith('https://') && !trimmed.startsWith('http://')) {
+      setErrors((prev) => ({
+        ...prev,
+        imageInput: 'Image URL must start with http:// or https://.',
+      }));
+      return;
+    }
+    if (imageUrls.length >= 5) {
+      setErrors((prev) => ({ ...prev, imageInput: 'Maximum 5 image URLs allowed.' }));
+      return;
+    }
+    if (!imageUrls.includes(trimmed)) {
+      setImageUrls((prev) => [...prev, trimmed]);
+    }
+    setImageInput('');
+    setErrors((prev) => {
+      const next = { ...prev };
+      delete next.imageInput;
+      return next;
+    });
+  };
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setApiError(null);
+    const nextErrors: Record<string, string> = {};
+
+    if (form.cropName.trim().length < 2) {
+      nextErrors.cropName = 'Crop name is required (min 2 characters).';
+    }
+    if (!form.quantity || Number(form.quantity) <= 0) {
+      nextErrors.quantity = 'Enter a valid positive quantity.';
+    }
+    if (!form.minPricePerUnit || Number(form.minPricePerUnit) <= 0) {
+      nextErrors.minPricePerUnit = 'Enter a valid minimum price per unit.';
+    }
+    if (!form.harvestDate) {
+      nextErrors.harvestDate = 'Harvest date is required.';
+    }
+    if (form.availableUntil && form.harvestDate && form.availableUntil < form.harvestDate) {
+      nextErrors.availableUntil = 'Available-until date cannot be earlier than harvest date.';
+    }
+    if (form.state.trim().length < 2) {
+      nextErrors.state = 'State is required.';
+    }
+    if (form.district.trim().length < 2) {
+      nextErrors.district = 'District is required.';
+    }
+
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
+
+    setSubmitting(true);
+    try {
+      const created = await createCrop({
+        crop_name: form.cropName.trim(),
+        category: form.category,
+        variety: form.variety.trim() || null,
+        quantity: Number(form.quantity),
+        unit: form.unit,
+        min_price_per_unit: Number(form.minPricePerUnit),
+        quality_grade: form.qualityGrade,
+        harvest_date: form.harvestDate,
+        available_until: form.availableUntil || null,
+        description: form.description.trim() || null,
+        state: form.state.trim(),
+        district: form.district.trim(),
+        latitude: form.latitude.trim() ? Number(form.latitude) : null,
+        longitude: form.longitude.trim() ? Number(form.longitude) : null,
+        image_urls: imageUrls,
+        status: form.status,
+      });
+
+      showToast({
+        type: 'success',
+        title: 'Crop Listing Created',
+        description: `${created.crop_name} (${Number(created.quantity)} ${created.unit}) saved as ${created.status}.`,
+      });
+      navigate(ROUTES.FARMER.CROPS, { replace: true });
+    } catch (err) {
+      setApiError(
+        err instanceof ApiError ? err.message : 'Unable to save crop listing right now.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <DashboardLayout role="farmer">
+      <PageHeader
+        title="Add Crop Listing"
+        subtitle="Publish a produce lot or save a draft directly to your farm inventory."
+        actions={
+          <Link to={ROUTES.FARMER.CROPS} className="mm-btn-secondary">
+            <ArrowLeft className="h-4 w-4" />
+            <span>Back to My Crops</span>
+          </Link>
+        }
+      />
+
+      {apiError && (
+        <div
+          role="alert"
+          className="mb-5 flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50 p-4 text-xs font-medium text-red-700"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{apiError}</span>
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit} noValidate className="mm-card space-y-5 p-6">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div>
+            <label htmlFor="crop-name" className="mb-1 block text-xs font-bold text-slate-700">
+              Crop Name *
+            </label>
+            <input
+              id="crop-name"
+              type="text"
+              value={form.cropName}
+              onChange={(e) => setForm({ ...form, cropName: e.target.value })}
+              placeholder="e.g., Onion"
+              className="mm-input"
+            />
+            {errors.cropName && <p className="mt-1 text-xs text-red-600">{errors.cropName}</p>}
+          </div>
+
+          <div>
+            <label htmlFor="crop-category" className="mb-1 block text-xs font-bold text-slate-700">
+              Category *
+            </label>
+            <select
+              id="crop-category"
+              value={form.category}
+              onChange={(e) => setForm({ ...form, category: e.target.value })}
+              className="mm-input"
+            >
+              <option value="Vegetables">Vegetables</option>
+              <option value="Grains">Grains</option>
+              <option value="Pulses">Pulses</option>
+              <option value="Fruits">Fruits</option>
+              <option value="Oilseeds">Oilseeds</option>
+              <option value="Spices">Spices</option>
+              <option value="Cash Crops">Cash Crops</option>
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="crop-variety" className="mb-1 block text-xs font-bold text-slate-700">
+              Variety
+            </label>
+            <input
+              id="crop-variety"
+              type="text"
+              value={form.variety}
+              onChange={(e) => setForm({ ...form, variety: e.target.value })}
+              placeholder="e.g., Red Nashik"
+              className="mm-input"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+          <div>
+            <label htmlFor="crop-qty" className="mb-1 block text-xs font-bold text-slate-700">
+              Quantity *
+            </label>
+            <input
+              id="crop-qty"
+              type="number"
+              min="0.001"
+              step="0.001"
+              value={form.quantity}
+              onChange={(e) => setForm({ ...form, quantity: e.target.value })}
+              placeholder="e.g., 25"
+              className="mm-input"
+            />
+            {errors.quantity && <p className="mt-1 text-xs text-red-600">{errors.quantity}</p>}
+          </div>
+
+          <div>
+            <label htmlFor="crop-unit" className="mb-1 block text-xs font-bold text-slate-700">
+              Unit *
+            </label>
+            <select
+              id="crop-unit"
+              value={form.unit}
+              onChange={(e) => setForm({ ...form, unit: e.target.value as CropUnit })}
+              className="mm-input"
+            >
+              <option value="quintal">Quintal</option>
+              <option value="kg">Kilogram (kg)</option>
+              <option value="ton">Metric Ton</option>
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="crop-price" className="mb-1 block text-xs font-bold text-slate-700">
+              Min Price (INR / Unit) *
+            </label>
+            <input
+              id="crop-price"
+              type="number"
+              min="1"
+              step="0.01"
+              value={form.minPricePerUnit}
+              onChange={(e) => setForm({ ...form, minPricePerUnit: e.target.value })}
+              placeholder="e.g., 2150"
+              className="mm-input"
+            />
+            {errors.minPricePerUnit && (
+              <p className="mt-1 text-xs text-red-600">{errors.minPricePerUnit}</p>
+            )}
+          </div>
+
+          <div>
+            <label htmlFor="crop-grade" className="mb-1 block text-xs font-bold text-slate-700">
+              Quality Grade *
+            </label>
+            <select
+              id="crop-grade"
+              value={form.qualityGrade}
+              onChange={(e) => setForm({ ...form, qualityGrade: e.target.value as CropQualityGrade })}
+              className="mm-input"
+            >
+              <option value="A">Grade A</option>
+              <option value="B">Grade B</option>
+              <option value="C">Grade C</option>
+              <option value="organic">Organic Certified</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div>
+            <label htmlFor="crop-date" className="mb-1 block text-xs font-bold text-slate-700">
+              Harvest Date *
+            </label>
+            <input
+              id="crop-date"
+              type="date"
+              value={form.harvestDate}
+              onChange={(e) => setForm({ ...form, harvestDate: e.target.value })}
+              className="mm-input"
+            />
+            {errors.harvestDate && <p className="mt-1 text-xs text-red-600">{errors.harvestDate}</p>}
+          </div>
+
+          <div>
+            <label htmlFor="crop-until" className="mb-1 block text-xs font-bold text-slate-700">
+              Available Until
+            </label>
+            <input
+              id="crop-until"
+              type="date"
+              value={form.availableUntil}
+              onChange={(e) => setForm({ ...form, availableUntil: e.target.value })}
+              className="mm-input"
+            />
+            {errors.availableUntil && (
+              <p className="mt-1 text-xs text-red-600">{errors.availableUntil}</p>
+            )}
+          </div>
+
+          <div>
+            <label htmlFor="crop-status" className="mb-1 block text-xs font-bold text-slate-700">
+              Initial Status *
+            </label>
+            <select
+              id="crop-status"
+              value={form.status}
+              onChange={(e) => setForm({ ...form, status: e.target.value as 'active' | 'draft' })}
+              className="mm-input"
+            >
+              <option value="active">Active (Ready for Market)</option>
+              <option value="draft">Draft (Save Privately)</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="crop-state" className="mb-1 block text-xs font-bold text-slate-700">
+              State *
+            </label>
+            <input
+              id="crop-state"
+              type="text"
+              value={form.state}
+              onChange={(e) => setForm({ ...form, state: e.target.value })}
+              className="mm-input"
+            />
+            {errors.state && <p className="mt-1 text-xs text-red-600">{errors.state}</p>}
+          </div>
+
+          <div>
+            <label htmlFor="crop-district" className="mb-1 block text-xs font-bold text-slate-700">
+              District *
+            </label>
+            <input
+              id="crop-district"
+              type="text"
+              value={form.district}
+              onChange={(e) => setForm({ ...form, district: e.target.value })}
+              placeholder="e.g., Nashik"
+              className="mm-input"
+            />
+            {errors.district && <p className="mt-1 text-xs text-red-600">{errors.district}</p>}
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-forest-100 bg-offwhite p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold text-forest-900">
+              Farm Pickup Coordinates (Optional)
+            </span>
+            <button
+              type="button"
+              onClick={handleUseGps}
+              disabled={locating}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-forest-200 bg-white px-3 py-1.5 text-xs font-bold text-forest hover:bg-forest-50"
+            >
+              <Crosshair className="h-3.5 w-3.5" />
+              <span>{locating ? 'Locating...' : 'Use Current GPS Location'}</span>
+            </button>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <input
+              type="number"
+              step="0.000001"
+              value={form.latitude}
+              onChange={(e) => setForm({ ...form, latitude: e.target.value })}
+              placeholder="Latitude (e.g., 20.097500)"
+              className="mm-input"
+            />
+            <input
+              type="number"
+              step="0.000001"
+              value={form.longitude}
+              onChange={(e) => setForm({ ...form, longitude: e.target.value })}
+              placeholder="Longitude (e.g., 74.106500)"
+              className="mm-input"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label htmlFor="crop-image-url" className="mb-1 block text-xs font-bold text-slate-700">
+            Produce Photo URLs (Optional, max 5)
+          </label>
+          <div className="flex gap-2">
+            <input
+              id="crop-image-url"
+              type="url"
+              value={imageInput}
+              onChange={(e) => setImageInput(e.target.value)}
+              placeholder="https://example.com/crop-photo.jpg"
+              className="mm-input flex-1"
+            />
+            <button type="button" onClick={handleAddImageUrl} className="mm-btn-secondary px-4">
+              <Plus className="h-4 w-4" />
+              <span>Add</span>
+            </button>
+          </div>
+          {errors.imageInput && <p className="mt-1 text-xs text-red-600">{errors.imageInput}</p>}
+          {imageUrls.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {imageUrls.map((url) => (
+                <span
+                  key={url}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-forest-200 bg-forest-50 px-2.5 py-1 text-xs font-medium text-forest-900"
+                >
+                  <span className="max-w-[200px] truncate">{url}</span>
+                  <button
+                    type="button"
+                    onClick={() => setImageUrls((prev) => prev.filter((item) => item !== url))}
+                    aria-label="Remove image URL"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div>
+          <label htmlFor="crop-desc" className="mb-1 block text-xs font-bold text-slate-700">
+            Quality, Packaging & Pickup Notes
+          </label>
+          <textarea
+            id="crop-desc"
+            rows={3}
+            value={form.description}
+            onChange={(e) => setForm({ ...form, description: e.target.value })}
+            placeholder="Describe moisture level, bag weight, and loading accessibility..."
+            className="mm-input"
+          />
+        </div>
+
+        <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
+          <Link to={ROUTES.FARMER.CROPS} className="mm-btn-secondary">
+            Cancel
+          </Link>
+          <button type="submit" disabled={submitting} className="mm-btn-primary">
+            {submitting ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>Saving Listing...</span>
+              </>
+            ) : (
+              <span>Save Crop Listing</span>
+            )}
+          </button>
+        </div>
+      </form>
+    </DashboardLayout>
+  );
+};

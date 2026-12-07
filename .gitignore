@@ -1,0 +1,49 @@
+# Python / Backend environments & caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node / Frontend dependencies & build outputs
+node_modules/
+frontend/dist/
+frontend/dist-ssr/
+*.tsbuildinfo
+
+# Environment & Secrets (only sanitized *.example files are tracked)
+.env
+.env.*
+!.env.example
+!backend/.env.example
+!backend/.env.staging.example
+!frontend/.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+keystore.properties
+service-account*.json
+
+# Local databases, backups & dumps
+*.db
+*.sqlite
+*.sqlite3
+*.sql
+*.dump
+*.bak
+backups/
+
+# Logs, OS & temporary artifacts
+*.log
+logs/
+.DS_Store
+Thumbs.db
+android/.gradle/
+android/local.properties
