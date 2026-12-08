@@ -1,6 +1,7 @@
-# MandiMitra — Phased Development Roadmap
+# Agrimart — Phased Development Roadmap
 
-**Version:** 1.0 (Phase 0 Baseline)  
+**Version:** 1.1 *(Product rebranded from MandiMitra to Agrimart prior to initial baseline commit)*
+
 **Workflow Rule:** Each phase concludes with verification tests and documentation updates before progressing to the next phase.
 
 ---
@@ -131,5 +132,16 @@ Based on Phase 0 workspace inspection (`c:\Users\Yash Deshmukh\OneDrive\Desktop\
 
 ---
 
-### Phase 11+: Mandi Price Intelligence, AI Assistant & Production Packaging (Upcoming)
-- **Goals:** Market intelligence analytics & alerts (Module 10), Kisan Sahayak grounded Gemini assistant (Module 11), PWA offline/service-worker setup, and Capacitor Android APK packaging / deployment readiness.
+### Phase 11, 11.9 & 11.9.1: Production Infrastructure, DevOps & Container Runtime Verification (Conditionally Closed)
+- **Goals:** Git/secret hygiene, Docker + Compose packaging & runtime verification, Redis 7.4 distributed rate limiting, structured JSON observability & health/readiness probes, PostgreSQL 16 backup/restore verification, SHA-pinned GitHub Actions CI, Python `3.12`/`3.13` parity, proxy hardening, and staging isolation readiness.
+- **Deliverables:**
+  - **Git & Secrets:** Initialized repository with comprehensive `.gitignore`, `.env.example`, `backend/.env.example`, `backend/.env.staging.example`, `frontend/.env.example`, and baseline commit `efd9753`.
+  - **Distributed Rate Limiter & Observability:** `RateLimiterBackend` protocol, atomic Redis `ZSET` Lua sliding-window (`redis==7.4.1`, pinned `redis:7.4-alpine`), `TRUSTED_PROXY_CIDRS` right-to-left parser, Uvicorn `--proxy-headers`/`--forwarded-allow-ips` vs `--no-proxy-headers` runtime alignment, `NO_PROXY` healthcheck/internal bypass, `RATE_LIMIT_FAIL_MODE` (`open`/`closed`), secondary authenticated user buckets, structured sanitizing JSON logs (`LOG_FORMAT=json`), `/api/v1/health/live`, `/api/v1/health/ready`, and admin-protected `/api/v1/admin/metrics` (JSON & Prometheus).
+  - **PostgreSQL 16 Backup & Recovery:** Verified `scripts/backup_postgres.ps1` / `.sh` (`pg_dump -Fc -Z 9` + SHA-256) and `scripts/restore_postgres.ps1` / `.sh` (`pg_restore`) into isolated verification DB (`alembic_version = 20261204_0007`, 27 tables, 0 data loss).
+  - **Docker, Staging & CI/CD:** Verified non-root `backend/Dockerfile` (`appuser`), multi-stage `frontend/Dockerfile` (`nginx` PID fix + dynamic Compose DNS `127.0.0.11` & edge `X-Forwarded-For` sanitization), full `docker-compose.yml` & `docker-compose.staging.yml` runtime execution on Ubuntu Linux Docker Engine `29.1.3`, `infra/nginx/staging.conf` (`nginx -t` verified), and `.github/workflows/ci.yml` (full-commit SHA pinned).
+- **Verification Gate:** **`65/65` pytest passing** on both **Python `3.12.16`** and **Python `3.13.12`** against PostgreSQL 16 concurrency & official **Redis `7.4.2`**; `pip check` & `pip_audit` (`0` CVEs); `npm audit` (`0` CVEs); `tsc`/`vite build`; production image builds + live dev/staging Compose runtime + restart recovery + live 4-role Chromium E2E directly against containerized Nginx (`:8080`) passed. **External / deferred items:** remote GitHub Actions execution (no Git remote configured/pushed) and live ACME/certbot public domain HTTPS handshake. See [PHASE_11_9_1_TRUSTED_CI_DOCKER_VERIFICATION_REPORT.md](file:///c:/Users/Yash%20Deshmukh/OneDrive/Desktop/agritech/docs/PHASE_11_9_1_TRUSTED_CI_DOCKER_VERIFICATION_REPORT.md).
+
+---
+
+### Phase 12+: Mandi Price Intelligence, AI Assistant & Production Packaging (Upcoming)
+- **Goals:** Market intelligence analytics & alerts (Module 10), Kisan Sahayak grounded Gemini assistant (Module 11), PWA offline/service-worker setup, Capacitor Android APK packaging, and remote staging/production rollout once Docker TLS trust & cloud secrets are provisioned.

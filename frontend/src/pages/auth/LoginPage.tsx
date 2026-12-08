@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { AlertCircle, Loader2, Lock, Phone, Sprout } from 'lucide-react';
+import { AlertCircle, Loader2, Lock, Phone } from 'lucide-react';
+import { BrandMark } from '../../components/ui/BrandMark';
 import { ApiError } from '../../api/client';
 import { Footer } from '../../components/layout/Footer';
 import { Navbar } from '../../components/layout/Navbar';
@@ -69,10 +70,8 @@ export const LoginPage: React.FC = () => {
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-12">
         <div className="mm-card p-7">
           <div className="mb-6 text-center">
-            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-forest text-gold">
-              <Sprout className="h-6 w-6" />
-            </div>
-            <h1 className="text-2xl font-extrabold text-forest-900">Sign In to MandiMitra</h1>
+            <BrandMark className="mx-auto mb-3 h-12 w-12" />
+            <h1 className="text-2xl font-extrabold text-forest-900">Sign In to Agrimart</h1>
             <p className="mt-1 text-sm text-slate-600">
               Access your Farmer, Buyer, or Admin account
             </p>
@@ -144,7 +143,7 @@ export const LoginPage: React.FC = () => {
           </form>
 
           <p className="mt-5 text-center text-sm text-slate-600">
-            New to MandiMitra?{' '}
+            New to Agrimart?{' '}
             <Link to={ROUTES.PUBLIC.REGISTER} className="font-bold text-forest hover:underline">
               Create a Farmer or Buyer account
             </Link>

@@ -1,8 +1,8 @@
-# MandiMitra — Database Schema Specification
+# Agrimart — Database Schema Specification
 
 **Database Engine:** PostgreSQL 15+  
 **ORM / Migrations:** SQLAlchemy 2.0 + Alembic  
-**Version:** 1.0 (Phase 0 Baseline)
+**Version:** 1.1 *(Legacy `mandimitra` database/role/table identifiers preserved)*
 
 ---
 

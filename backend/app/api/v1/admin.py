@@ -1,4 +1,5 @@
 from datetime import date
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, Header, Query
@@ -6,6 +7,7 @@ from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_roles
+from app.core.metrics import get_operational_metrics, render_prometheus_metrics
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.admin import (
@@ -617,7 +619,7 @@ def export_report_csv(
         role=role,
         status_filter=status_filter,
     )
-    filename = f"mandimitra-{report_type}-report.csv"
+    filename = f"agrimart-{report_type}-report.csv"
     return Response(
         content=csv_body,
         media_type="text/csv; charset=utf-8",
@@ -625,3 +627,22 @@ def export_report_csv(
             "Content-Disposition": f'attachment; filename="{filename}"',
         },
     )
+
+
+@router.get(
+    "/metrics",
+    responses={401: {"model": ErrorResponse}, 403: {"model": ErrorResponse}},
+    summary="Admin-protected operational HTTP, dependency, and domain failure metrics",
+)
+def get_admin_metrics(
+    format: Literal["json", "prometheus"] = Query(default="json"),
+    _current_user: User = Depends(require_roles("admin")),
+    db: Session = Depends(get_db),
+):
+    data = get_operational_metrics(db)
+    if format == "prometheus":
+        return Response(
+            content=render_prometheus_metrics(data),
+            media_type="text/plain; version=0.0.4; charset=utf-8",
+        )
+    return data

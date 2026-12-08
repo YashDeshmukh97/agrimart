@@ -161,7 +161,7 @@ const RouteFallback: React.FC = () => (
 const NotFoundPage: React.FC = () => (
   <div className="flex min-h-screen flex-col items-center justify-center bg-offwhite px-4 text-center">
     <h1 className="text-4xl font-extrabold text-forest-900">404</h1>
-    <p className="mt-2 text-sm text-slate-600">The requested MandiMitra route was not found.</p>
+    <p className="mt-2 text-sm text-slate-600">The requested Agrimart route was not found.</p>
     <Link to={ROUTES.PUBLIC.LANDING} className="mm-btn-primary mt-6">
       Return to Home
     </Link>

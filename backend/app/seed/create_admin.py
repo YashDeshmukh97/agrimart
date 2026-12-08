@@ -71,17 +71,27 @@ def ensure_admin_user(
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Provision an Admin user for MandiMitra (uses interactive getpass or MANDIMITRA_ADMIN_PASSWORD)."
+        description="Provision an Admin user for Agrimart (uses interactive getpass or AGRIMART_ADMIN_PASSWORD)."
     )
-    parser.add_argument("--full-name", default=os.getenv("MANDIMITRA_ADMIN_NAME", "MandiMitra Admin"))
-    parser.add_argument("--phone", default=os.getenv("MANDIMITRA_ADMIN_PHONE"))
-    parser.add_argument("--email", default=os.getenv("MANDIMITRA_ADMIN_EMAIL"))
+    parser.add_argument(
+        "--full-name",
+        default=os.getenv("AGRIMART_ADMIN_NAME")
+        or os.getenv("MANDIMITRA_ADMIN_NAME", "Agrimart Admin"),
+    )
+    parser.add_argument(
+        "--phone",
+        default=os.getenv("AGRIMART_ADMIN_PHONE") or os.getenv("MANDIMITRA_ADMIN_PHONE"),
+    )
+    parser.add_argument(
+        "--email",
+        default=os.getenv("AGRIMART_ADMIN_EMAIL") or os.getenv("MANDIMITRA_ADMIN_EMAIL"),
+    )
     parser.add_argument("--state", default="Maharashtra")
     parser.add_argument("--district", default="Pune")
 
     args = parser.parse_args()
     phone = args.phone or input("Admin 10-digit mobile number: ").strip()
-    password = os.getenv("MANDIMITRA_ADMIN_PASSWORD")
+    password = os.getenv("AGRIMART_ADMIN_PASSWORD") or os.getenv("MANDIMITRA_ADMIN_PASSWORD")
     if not password:
         password = getpass.getpass("Admin password (min 8 chars): ")
         confirm = getpass.getpass("Confirm admin password: ")

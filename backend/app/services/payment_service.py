@@ -552,7 +552,7 @@ def initiate_order_payment(
                     currency=idem_match.currency,  # type: ignore[arg-type]
                     status=idem_match.status,  # type: ignore[arg-type]
                     buyer_name=buyer.full_name,
-                    description=f"MandiMitra Order {order.order_number} ({order.crop_name})",
+                    description=f"Agrimart Order {order.order_number} ({order.crop_name})",
                 )
 
     currency = settings.PAYMENT_CURRENCY
@@ -596,7 +596,7 @@ def initiate_order_payment(
             currency=reusable_attempt.currency,  # type: ignore[arg-type]
             status=reusable_attempt.status,  # type: ignore[arg-type]
             buyer_name=buyer.full_name,
-            description=f"MandiMitra Order {order.order_number} ({order.crop_name})",
+            description=f"Agrimart Order {order.order_number} ({order.crop_name})",
         )
 
     payment_ref = _next_sequence_reference(
@@ -652,7 +652,7 @@ def initiate_order_payment(
         currency=payment.currency,  # type: ignore[arg-type]
         status=payment.status,  # type: ignore[arg-type]
         buyer_name=buyer.full_name,
-        description=f"MandiMitra Order {order.order_number} ({order.crop_name})",
+        description=f"Agrimart Order {order.order_number} ({order.crop_name})",
     )
 
 

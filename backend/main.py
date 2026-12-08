@@ -1,4 +1,4 @@
-"""Uvicorn entrypoint for MandiMitra backend."""
+"""Uvicorn entrypoint for Agrimart backend."""
 
 from app.main import app
 

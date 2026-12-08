@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { LogOut, Menu, Sprout, X } from 'lucide-react';
+import { LogOut, Menu, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { getRoleDashboardPath, getRoleProfilePath, ROUTES } from '../../routes/routeConfig';
 import { UserRole } from '../../types';
 import { formatStatusLabel, getStatusBadgeStyle } from '../../utils/formatters';
 import { LanguageSwitcher } from '../ui/LanguageSwitcher';
+import { BrandMark } from '../ui/BrandMark';
 import { NotificationBell } from '../ui/NotificationBell';
 
 interface NavbarProps {
@@ -50,9 +51,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           )}
 
           <Link to={ROUTES.PUBLIC.LANDING} className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-forest text-gold shadow-sm">
-              <Sprout className="h-5 w-5" />
-            </div>
+            <BrandMark className="h-10 w-10" />
             <div>
               <span className="block text-base font-extrabold tracking-tight text-forest-900 sm:text-lg">
                 {t.brandName}

@@ -1,13 +1,14 @@
-# MandiMitra — System Architecture & Engineering Design
+# Agrimart — System Architecture & Engineering Design
 
-**Version:** 1.0 (Phase 0 Baseline)  
+**Version:** 1.1 (Agrimart brand identity; legacy `mandimitra` DB/API identifiers preserved for compatibility)
+
 **Target Deliverables:** Responsive Web App (PWA) + Android APK (Capacitor) + FastAPI Backend + PostgreSQL Database
 
 ---
 
 ## 1. High-Level System Architecture
 
-MandiMitra follows a decoupled **Client–API–Database** architecture. A single **React + TypeScript + Vite** codebase serves both the responsive web application (with PWA support) and the native **Android APK** via **Capacitor** WebView wrapping.
+Agrimart follows a decoupled **Client–API–Database** architecture. A single **React + TypeScript + Vite** codebase serves both the responsive web application (with PWA support) and the native **Android APK** via **Capacitor** WebView wrapping.
 
 ```mermaid
 flowchart TB
@@ -54,7 +55,7 @@ flowchart TB
 
 ### 2.1 Core Stack
 - **Framework:** React 18 + TypeScript + Vite (`frontend/`)
-- **Styling:** Tailwind CSS configured with MandiMitra semantic theme tokens:
+- **Styling:** Tailwind CSS configured with Agrimart semantic theme tokens:
   - Forest Green (`#1B4332` / `#143326`)
   - Leaf Green (`#2D6A4F` / `#40916C`)
   - Off White (`#F8F9F4` / `#FAFAF5`)
@@ -127,7 +128,7 @@ sequenceDiagram
 5. `query_my_account_summary()` — Scoped strictly to `current_user.id` for their own listings, bids, and orders.
 
 **Guardrails:**
-- System instruction explicitly forbids inventing prices, mandis, or buyer counts; if a tool returns `[]`, the model must report that no matching records exist in MandiMitra's database.
+- System instruction explicitly forbids inventing prices, mandis, or buyer counts; if a tool returns `[]`, the model must report that no matching records exist in Agrimart's database.
 - Every assistant response stores `tool_calls_used`, `data_sources`, and `contains_demo_data` in `chat_messages` so the UI displays a verifiable source chip (and `DEMO DATA` badge when applicable).
 
 ---
@@ -216,13 +217,13 @@ agritech/
 
 ## 6. Packaging the Same React Web App into an Android APK (Capacitor)
 
-MandiMitra uses **Capacitor (`@capacitor/core`, `@capacitor/cli`, `@capacitor/android`)** so the **exact same compiled React web bundle (`frontend/dist`)** runs inside an Android native WebView shell without rewriting UI code in React Native.
+Agrimart uses **Capacitor (`@capacitor/core`, `@capacitor/cli`, `@capacitor/android`)** so the **exact same compiled React web bundle (`frontend/dist`)** runs inside an Android native WebView shell without rewriting UI code in React Native.
 
 ### 6.1 Integration Architecture
 1. **Single Build Output:** Running `npm run build` inside `frontend/` compiles TypeScript, Tailwind CSS, and React into `frontend/dist/`.
-2. **Capacitor Configuration (`frontend/capacitor.config.ts`):**
-   - `appId`: `"com.mandimitra.app"`
-   - `appName`: `"MandiMitra"`
+2. **Capacitor Configuration (`frontend/capacitor.config.ts` — planned Phase 12):**
+   - `appId`: `"com.agrimart.app"` *(historical Phase 0 architecture drafts referenced `com.mandimitra.app`; no Capacitor config or APK exists yet prior to Phase 12, so changing the planned `appId` carries zero active compatibility impact)*
+   - `appName`: `"Agrimart"`
    - `webDir`: `"dist"`
    - `server.androidScheme`: `"https"` (ensures secure context for WebView storage, geolocation, and PWA/service-worker compatibility).
 3. **Syncing Web Assets to Android:**
@@ -233,7 +234,7 @@ MandiMitra uses **Capacitor (`@capacitor/core`, `@capacitor/cli`, `@capacitor/an
    - **Status Bar & Safe Areas:** Apply `@capacitor/status-bar` styling (Forest Green `#1B4332`) and CSS `env(safe-area-inset-top/bottom)` padding so mobile navigation never collides with Android system bars.
    - **Network Status:** `@capacitor/network` listener to display an instant offline banner in rural low-signal zones.
 5. **Networking, CORS & Cleartext Rules:**
-   - **Production APK:** Points `VITE_API_BASE_URL` to the HTTPS deployed FastAPI domain (e.g., `https://api.mandimitra.example.com/api/v1`).
+   - **Production APK:** Points `VITE_API_BASE_URL` to the HTTPS deployed FastAPI domain (e.g., `https://api.agrimart.example.com/api/v1`).
    - **Local Emulator Testing:** Points to `http://10.0.2.2:8000/api/v1` (Android emulator host loopback) with `android:usesCleartextTraffic="true"` enabled **only** in debug builds (`src/debug/AndroidManifest.xml`), never in release builds.
    - **Backend CORS:** FastAPI `CORSMiddleware` must allow `https://localhost` and `capacitor://localhost` alongside the web frontend origin.
 6. **APK Generation Pipeline:**

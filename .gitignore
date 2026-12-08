@@ -43,6 +43,8 @@ backups/
 # Logs, OS & temporary artifacts
 *.log
 logs/
+launcher/config.json
+launcher/logs/
 .DS_Store
 Thumbs.db
 android/.gradle/

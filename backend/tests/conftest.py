@@ -6,6 +6,7 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.core.metrics import metrics_registry
 from app.core.security_middleware import clear_rate_limit_buckets
 from app.db.session import get_db
 from app.main import create_app
@@ -51,6 +52,7 @@ def db_session(db_engine) -> Generator[Session, None, None]:
 @pytest.fixture()
 def client(db_session: Session) -> Generator[TestClient, None, None]:
     clear_rate_limit_buckets()
+    metrics_registry.reset()
     app = create_app()
 
     def _override_get_db() -> Generator[Session, None, None]:

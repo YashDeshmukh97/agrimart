@@ -664,7 +664,7 @@ export async function downloadAdminReportCsv(
   const url = window.URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `mandimitra-${reportType}-report.csv`;
+  link.download = `agrimart-${reportType}-report.csv`;
   document.body.appendChild(link);
   link.click();
   link.remove();

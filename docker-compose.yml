@@ -1,7 +1,7 @@
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: mandimitra-postgres
+    container_name: agrimart-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-mandimitra}
@@ -11,11 +11,82 @@ services:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - mandimitra_pgdata:/var/lib/postgresql/data
+    networks:
+      - agrimart-dev-net
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-mandimitra} -d ${POSTGRES_DB:-mandimitra}"]
       interval: 5s
       timeout: 5s
       retries: 10
 
+  redis:
+    image: redis:7.4-alpine
+    container_name: agrimart-redis
+    restart: unless-stopped
+    # Rate-limit sliding-window keys carry short PEXPIRE TTLs; AOF/RDB persistence is intentionally disabled.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    networks:
+      - agrimart-dev-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: agrimart-backend:latest
+    container_name: agrimart-backend
+    restart: unless-stopped
+    environment:
+      APP_ENV: development
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: ${LOG_FORMAT:-text}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-mandimitra}:${POSTGRES_PASSWORD:-mandimitra_dev_only}@postgres:5432/${POSTGRES_DB:-mandimitra}
+      REDIS_URL: redis://redis:6379/0
+      RATE_LIMIT_BACKEND: ${RATE_LIMIT_BACKEND:-redis}
+      RATE_LIMIT_FAIL_MODE: ${RATE_LIMIT_FAIL_MODE:-open}
+      TRUSTED_PROXY_CIDRS: 127.0.0.1/32,172.16.0.0/12
+      NO_PROXY: localhost,127.0.0.1,postgres,redis,backend,frontend
+      no_proxy: localhost,127.0.0.1,postgres,redis,backend,frontend
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-only-insecure-change-me-32chars-minimum}
+      CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080,https://localhost,capacitor://localhost
+      PAYMENT_MODE: test
+      PAYMENT_ALLOW_LIVE: "false"
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - agrimart-dev-net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: /api/v1
+    image: agrimart-frontend:latest
+    container_name: agrimart-frontend
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - agrimart-dev-net
+
 volumes:
   mandimitra_pgdata:
+
+networks:
+  agrimart-dev-net:
+    driver: bridge

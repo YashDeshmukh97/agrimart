@@ -1,6 +1,6 @@
-# MandiMitra Backend
+# Agrimart Backend
 
-FastAPI + SQLAlchemy 2.0 + PostgreSQL 16 + Alembic backend for **MandiMitra**.
+FastAPI + SQLAlchemy 2.0 + PostgreSQL 16 + Alembic backend for **Agrimart**.
 
 ## Prerequisites
 

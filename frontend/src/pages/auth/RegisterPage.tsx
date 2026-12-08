@@ -83,7 +83,7 @@ export const RegisterPage: React.FC = () => {
       showToast({
         type: 'success',
         title: 'Account Created Successfully',
-        description: `Welcome to MandiMitra, ${user.full_name}.`,
+        description: `Welcome to Agrimart, ${user.full_name}.`,
       });
       navigate(getRoleDashboardPath(user.role), { replace: true });
     } catch (err) {
@@ -108,7 +108,7 @@ export const RegisterPage: React.FC = () => {
               <UserPlus className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-2xl font-extrabold text-forest-900">Join MandiMitra</h1>
+              <h1 className="text-2xl font-extrabold text-forest-900">Join Agrimart</h1>
               <p className="text-sm text-slate-600">
                 Create your verified Farmer or Buyer account
               </p>

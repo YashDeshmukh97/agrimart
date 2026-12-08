@@ -487,7 +487,7 @@ def get_admin_analytics(db: Session, *, days: int = 30) -> AdminAnalyticsRespons
             refunded_value=kpis.refunded_value,
             disclaimer=(
                 "Gross order value reflects buyer-farmer order totals only. "
-                "MandiMitra does not calculate platform revenue or commission yet."
+                "Agrimart does not calculate platform revenue or commission yet."
             ),
         ),
     )

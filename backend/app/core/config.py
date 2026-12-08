@@ -1,3 +1,4 @@
+import ipaddress
 from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
@@ -14,15 +15,19 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    APP_NAME: str = "MandiMitra API"
+    APP_NAME: str = "Agrimart API"
     APP_ENV: Literal["development", "test", "staging", "production"] = "development"
     DEBUG: bool = False
     LOG_LEVEL: str = "INFO"
+    LOG_FORMAT: Literal["text", "json"] = "text"
     API_V1_PREFIX: str = "/api/v1"
 
     DATABASE_URL: str = Field(
         default="postgresql+psycopg://mandimitra:mandimitra_dev_only@localhost:5432/mandimitra"
     )
+    DB_POOL_SIZE: int = Field(default=5, ge=1, le=100)
+    DB_MAX_OVERFLOW: int = Field(default=10, ge=0, le=200)
+    DB_POOL_TIMEOUT: int = Field(default=30, ge=1, le=300)
 
     JWT_SECRET_KEY: str = Field(default="dev-only-insecure-change-me-32chars-minimum")
     JWT_ALGORITHM: str = "HS256"
@@ -49,15 +54,21 @@ class Settings(BaseSettings):
     RAZORPAY_API_BASE_URL: str = "https://api.razorpay.com/v1"
     PAYMENT_HTTP_TIMEOUT_SECONDS: float = Field(default=15.0, gt=0)
 
-    # Phase 10: Security Hardening & Process-Local Rate Limiting
+    # Phase 10 / 11: Security Hardening, Trusted Proxies & Distributed Rate Limiting
     MAX_REQUEST_BODY_BYTES: int = Field(default=1_048_576, gt=0)
     RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_BACKEND: Literal["auto", "memory", "redis"] = "auto"
+    RATE_LIMIT_FAIL_MODE: Literal["open", "closed"] = "open"
+    REDIS_URL: str = ""
+    RATE_LIMIT_REDIS_KEY_PREFIX: str = "mandimitra:rl"
+    RATE_LIMIT_REDIS_SOCKET_TIMEOUT: float = Field(default=1.0, gt=0)
     RATE_LIMIT_AUTH_PER_MINUTE: int = Field(default=60, gt=0)
     RATE_LIMIT_PAYMENT_PER_MINUTE: int = Field(default=60, gt=0)
     RATE_LIMIT_ADMIN_EXPORT_PER_MINUTE: int = Field(default=30, gt=0)
+    TRUSTED_PROXY_CIDRS: str = ""
 
     @model_validator(mode="after")
-    def validate_payment_settings(self) -> "Settings":
+    def validate_payment_and_infra_settings(self) -> "Settings":
         if self.PAYMENT_MODE == "live" and (
             not self.PAYMENT_ALLOW_LIVE or self.APP_ENV != "production"
         ):
@@ -75,15 +86,26 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "Test Razorpay key ('rzp_test_*') cannot be used when PAYMENT_MODE='live'."
                 )
+
+        if self.RATE_LIMIT_BACKEND == "redis" and not self.REDIS_URL.strip():
+            raise ValueError(
+                "RATE_LIMIT_BACKEND='redis' requires a non-empty REDIS_URL."
+            )
+
+        if self.APP_ENV in ("staging", "production"):
+            origins = self.cors_origins_list
+            if not origins or "*" in origins:
+                raise ValueError(
+                    f"{self.APP_ENV.title()} requires explicit non-wildcard CORS_ORIGINS."
+                )
+
+        if self.APP_ENV == "production":
+            if "mandimitra_dev_only" in self.DATABASE_URL:
+                raise ValueError(
+                    "Production must not use default development PostgreSQL credentials."
+                )
+
         return self
-
-    @property
-    def is_payment_gateway_configured(self) -> bool:
-        return bool(self.RAZORPAY_KEY_ID.strip() and self.RAZORPAY_KEY_SECRET.strip())
-
-    @property
-    def is_payment_webhook_configured(self) -> bool:
-        return bool(self.RAZORPAY_WEBHOOK_SECRET.strip())
 
     @field_validator("DATABASE_URL")
     @classmethod
@@ -91,6 +113,18 @@ class Settings(BaseSettings):
         cleaned = value.strip()
         if not cleaned or "://" not in cleaned:
             raise ValueError("DATABASE_URL must be a valid SQLAlchemy connection URI.")
+        return cleaned
+
+    @field_validator("TRUSTED_PROXY_CIDRS")
+    @classmethod
+    def validate_trusted_proxy_cidrs(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            return ""
+        for part in cleaned.split(","):
+            cidr = part.strip()
+            if cidr:
+                ipaddress.ip_network(cidr, strict=False)
         return cleaned
 
     @field_validator("JWT_SECRET_KEY")
@@ -109,8 +143,35 @@ class Settings(BaseSettings):
         return cleaned
 
     @property
+    def is_payment_gateway_configured(self) -> bool:
+        return bool(self.RAZORPAY_KEY_ID.strip() and self.RAZORPAY_KEY_SECRET.strip())
+
+    @property
+    def is_payment_webhook_configured(self) -> bool:
+        return bool(self.RAZORPAY_WEBHOOK_SECRET.strip())
+
+    @property
     def cors_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+
+    @property
+    def trusted_proxy_networks(
+        self,
+    ) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+        nets: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+        for part in self.TRUSTED_PROXY_CIDRS.split(","):
+            cidr = part.strip()
+            if cidr:
+                nets.append(ipaddress.ip_network(cidr, strict=False))
+        return tuple(nets)
+
+    @property
+    def resolved_rate_limit_backend(self) -> Literal["memory", "redis"]:
+        if self.RATE_LIMIT_BACKEND == "redis":
+            return "redis"
+        if self.RATE_LIMIT_BACKEND == "memory":
+            return "memory"
+        return "redis" if self.REDIS_URL.strip() else "memory"
 
 
 settings = Settings()

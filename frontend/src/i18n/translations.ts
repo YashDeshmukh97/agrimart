@@ -2,7 +2,7 @@ import { LanguageCode } from '../types';
 
 export const translations = {
   en: {
-    brandName: 'MandiMitra',
+    brandName: 'Agrimart',
     brandTagline: 'AI-Powered Agricultural Market Access',
     nav: {
       home: 'Home',
@@ -41,14 +41,14 @@ export const translations = {
       badge: 'Empowering Indian Agriculture • Web & Android Ready',
       heroTitle: 'Direct Market Access, Fair Mandi Intelligence & Collective Selling Power',
       heroSubtitle:
-        'MandiMitra connects farmers, FPO collectives, and verified buyers with transparent bidding, real-time mandi trend analytics, and Kisan Sahayak AI in Hindi, Marathi, and English.',
+        'Agrimart connects farmers, FPO collectives, and verified buyers with transparent bidding, real-time mandi trend analytics, and Kisan Sahayak AI in Hindi, Marathi, and English.',
       ctaFarmer: 'Explore Farmer Workspace (Demo)',
       ctaBuyer: 'Explore Buyer Workspace (Demo)',
       ctaSignIn: 'Sign In / Register',
       introTitle: 'Built for Rural Clarity & Commercial Scale',
       introDesc:
-        'From marginal farmers pooling harvests to wholesale buyers sourcing graded produce directly from districts, MandiMitra streamlines every step from farm gate to mandi dispatch.',
-      howItWorksTitle: 'How MandiMitra Works',
+        'From marginal farmers pooling harvests to wholesale buyers sourcing graded produce directly from districts, Agrimart streamlines every step from farm gate to mandi dispatch.',
+      howItWorksTitle: 'How Agrimart Works',
       howSteps: [
         {
           step: '01',
@@ -94,7 +94,7 @@ export const translations = {
       aiDesc:
         'A multilingual agricultural assistant supporting Hindi, Marathi, and English. Connected to backend market & buyer APIs (Phase 9) so it never fabricates live mandi prices.',
       aiLanguages: 'Supports: हिन्दी • मराठी • English',
-      finalCtaTitle: 'Ready to Explore MandiMitra?',
+      finalCtaTitle: 'Ready to Explore Agrimart?',
       finalCtaDesc: 'Preview all three role workspaces (Farmer, Buyer, Admin) or review the Phase 1 interactive UI.',
     },
     common: {
@@ -134,7 +134,7 @@ export const translations = {
       exploreCategories: 'Explore Categories',
       updateBuyerProfile: 'Update Buyer Profile',
       recentCropsTitle: 'Recently Added Crops',
-      recentCropsDesc: 'Latest eligible active produce listings on MandiMitra',
+      recentCropsDesc: 'Latest eligible active produce listings on Agrimart',
       viewDetails: 'View Details',
       emptyTitle: 'No active marketplace listings yet',
       emptyDesc: 'Check back soon or browse the marketplace as farmers publish verified harvest lots.',
@@ -321,7 +321,7 @@ export const translations = {
       timelineTitle: 'Order Audit & Fulfilment Timeline',
       emptyTimeline: 'No status events recorded yet.',
       convertCardTitle: 'Ready for Order Creation',
-      convertCardDesc: 'Your negotiated terms are agreed. Creating this order atomically deducts farm inventory and generates an official MandiMitra order reference.',
+      convertCardDesc: 'Your negotiated terms are agreed. Creating this order atomically deducts farm inventory and generates an official Agrimart order reference.',
       createOrderBtn: 'Create Order',
       creatingOrderBtn: 'Creating Order...',
       confirmCreateTitle: 'Confirm Order Creation',
@@ -519,7 +519,7 @@ export const translations = {
       auditLogsSubtitle: 'Append-only chronological audit trail with correlation IDs and sanitized metadata.',
       reportsTitle: 'Operational Reports & CSV Exports',
       reportsSubtitle: 'Paginated PostgreSQL reports with spreadsheet-formula-safe CSV export.',
-      noRevenueDisclaimer: 'Gross order value is shown separately from captured payments and refunds. MandiMitra does not calculate platform revenue.',
+      noRevenueDisclaimer: 'Gross order value is shown separately from captured payments and refunds. Agrimart does not calculate platform revenue.',
       reconciliationQueue: 'Reconciliation Queue Only',
       exportCsv: 'Export Safe CSV',
       confirmAction: 'Confirm Administrative Action',
@@ -534,7 +534,7 @@ export const translations = {
     },
   },
   hi: {
-    brandName: 'मंडीमित्र (MandiMitra)',
+    brandName: 'Agrimart',
     brandTagline: 'एआई-संचालित कृषि बाजार मंच',
     nav: {
       home: 'होम',
@@ -573,14 +573,14 @@ export const translations = {
       badge: 'भारतीय कृषि का सशक्तिकरण • वेब और एंड्रॉइड तैयार',
       heroTitle: 'सीधी बाज़ार पहुँच, सटीक मंडी जानकारी और सामूहिक बिक्री की शक्ति',
       heroSubtitle:
-        'मंडीमित्र किसानों, FPO समूहों और सत्यापित खरीदारों को पारदर्शी बोली, मंडी भाव विश्लेषण और हिंदी, मराठी व अंग्रेज़ी में किसान सहायक AI से जोड़ता है।',
+        'Agrimart किसानों, FPO समूहों और सत्यापित खरीदारों को पारदर्शी बोली, मंडी भाव विश्लेषण और हिंदी, मराठी व अंग्रेज़ी में किसान सहायक AI से जोड़ता है।',
       ctaFarmer: 'किसान डैशबोर्ड देखें (डेमो)',
       ctaBuyer: 'खरीदार डैशबोर्ड देखें (डेमो)',
       ctaSignIn: 'लॉगिन / रजिस्टर',
       introTitle: 'ग्रामीण सरलता और व्यावसायिक पैमाने के लिए निर्मित',
       introDesc:
-        'छोटे किसानों द्वारा सामूहिक बिक्री से लेकर थोक खरीदारों द्वारा ग्रेड की गई उपज खरीदने तक, मंडीमित्र हर चरण को सरल बनाता है।',
-      howItWorksTitle: 'मंडीमित्र कैसे काम करता है',
+        'छोटे किसानों द्वारा सामूहिक बिक्री से लेकर थोक खरीदारों द्वारा ग्रेड की गई उपज खरीदने तक, Agrimart हर चरण को सरल बनाता है।',
+      howItWorksTitle: 'Agrimart कैसे काम करता है',
       howSteps: [
         {
           step: '01',
@@ -626,7 +626,7 @@ export const translations = {
       aiDesc:
         'हिंदी, मराठी और अंग्रेज़ी में उपलब्ध कृषि सहायक। यह चरण 9 में वास्तविक डेटाबेस API से जुड़कर सटीक जानकारी देगा।',
       aiLanguages: 'समर्थित भाषाएँ: हिन्दी • मराठी • English',
-      finalCtaTitle: 'मंडीमित्र का अनुभव करने के लिए तैयार हैं?',
+      finalCtaTitle: 'Agrimart का अनुभव करने के लिए तैयार हैं?',
       finalCtaDesc: 'किसान, खरीदार और एडमिन कार्यक्षेत्रों का पूर्वावलोकन करें।',
     },
     common: {
@@ -666,7 +666,7 @@ export const translations = {
       exploreCategories: 'श्रेणियाँ खोजें',
       updateBuyerProfile: 'खरीदार प्रोफ़ाइल अपडेट करें',
       recentCropsTitle: 'हाल ही में जोड़ी गई फसलें',
-      recentCropsDesc: 'मंडीमित्र पर नवीनतम सक्रिय उपज सूचियाँ',
+      recentCropsDesc: 'Agrimart पर नवीनतम सक्रिय उपज सूचियाँ',
       viewDetails: 'विवरण देखें',
       emptyTitle: 'अभी कोई सक्रिय फसल सूची उपलब्ध नहीं है',
       emptyDesc: 'जैसे ही किसान उपज जोड़ेंगे, यहाँ दिखाई देंगी या मार्केटप्लेस देखें।',
@@ -1066,7 +1066,7 @@ export const translations = {
     },
   },
   mr: {
-    brandName: 'मंडीमित्र (MandiMitra)',
+    brandName: 'Agrimart',
     brandTagline: 'एआय-आधारित कृषी बाजारपेठ मंच',
     nav: {
       home: 'मुख्यपृष्ठ',
@@ -1105,14 +1105,14 @@ export const translations = {
       badge: 'भारतीय शेतीचे सक्षमीकरण • वेब आणि अँड्रॉइड सज्ज',
       heroTitle: 'थेट बाजारपेठ प्रवेश, अचूक मंडी दर माहिती आणि गट विक्रीची ताकद',
       heroSubtitle:
-        'मंडीमित्र शेतकरी, FPO गट आणि सत्यापित खरेदीदारांना पारदर्शक बोली, बाजार भाव विश्लेषण आणि मराठी, हिंदी व इंग्रजीत किसान सहायक AI शी जोडतो.',
+        'Agrimart शेतकरी, FPO गट आणि सत्यापित खरेदीदारांना पारदर्शक बोली, बाजार भाव विश्लेषण आणि मराठी, हिंदी व इंग्रजीत किसान सहायक AI शी जोडतो.',
       ctaFarmer: 'शेतकरी डॅशबोर्ड पहा (डेमो)',
       ctaBuyer: 'खरेदीदार डॅशबोर्ड पहा (डेमो)',
       ctaSignIn: 'लॉगिन / नोंदणी',
       introTitle: 'ग्रामीण सोपेपणा आणि मोठ्या व्यापारासाठी तयार केलेले',
       introDesc:
-        'लहान शेतकऱ्यांच्या गट विक्रीपासून ते मोठ्या व्यापाऱ्यांच्या थेट खरेदीपर्यंत, मंडीमित्र प्रत्येक टप्पा सोपा आणि पारदर्शक बनवतो.',
-      howItWorksTitle: 'मंडीमित्र कसे काम करते',
+        'लहान शेतकऱ्यांच्या गट विक्रीपासून ते मोठ्या व्यापाऱ्यांच्या थेट खरेदीपर्यंत, Agrimart प्रत्येक टप्पा सोपा आणि पारदर्शक बनवतो.',
+      howItWorksTitle: 'Agrimart कसे काम करते',
       howSteps: [
         {
           step: '01',
@@ -1158,7 +1158,7 @@ export const translations = {
       aiDesc:
         'मराठी, हिंदी आणि इंग्रजीत उपलब्ध कृषी सहाय्यक. टप्पा ९ मध्ये थेट डेटाबेस API शी जोडून अचूक माहिती देईल.',
       aiLanguages: 'समर्थित भाषा: मराठी • हिन्दी • English',
-      finalCtaTitle: 'मंडीमित्र पाहण्यास तयार आहात?',
+      finalCtaTitle: 'Agrimart पाहण्यास तयार आहात?',
       finalCtaDesc: 'शेतकरी, खरेदीदार आणि अ‍ॅडमिन डॅशबोर्डचे पूर्वावलोकन करा.',
     },
     common: {
@@ -1198,7 +1198,7 @@ export const translations = {
       exploreCategories: 'वर्गवारी पहा',
       updateBuyerProfile: 'खरेदीदार प्रोफाइल अपडेट करा',
       recentCropsTitle: 'नुकत्याच जोडलेल्या पिकांची यादी',
-      recentCropsDesc: 'मंडीमित्रवरील नवीनतम सक्रिय शेतीमाल याद्या',
+      recentCropsDesc: 'Agrimart वरील नवीनतम सक्रिय शेतीमाल याद्या',
       viewDetails: 'तपशील पहा',
       emptyTitle: 'सध्या कोणतीही सक्रिय पीक यादी उपलब्ध नाही',
       emptyDesc: 'शेतकऱ्यांनी पिके नोंदवल्यानंतर ती येथे दिसतील किंवा बाजारपेठ तपासा.',

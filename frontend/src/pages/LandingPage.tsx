@@ -138,7 +138,7 @@ export const LandingPage: React.FC = () => {
         <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
           <div className="mx-auto max-w-3xl text-center">
             <span className="text-xs font-bold uppercase tracking-widest text-leaf-600">
-              MandiMitra Platform
+              Agrimart Platform
             </span>
             <h2 className="mt-2 text-2xl font-extrabold text-forest-900 sm:text-3xl">
               {t.landing.introTitle}
@@ -147,7 +147,7 @@ export const LandingPage: React.FC = () => {
           </div>
         </section>
 
-        {/* How MandiMitra Works */}
+        {/* How Agrimart Works */}
         <section className="border-y border-forest-100 bg-white py-14">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <h2 className="text-center text-2xl font-extrabold text-forest-900 sm:text-3xl">

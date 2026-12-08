@@ -192,7 +192,7 @@ export const OrderPaymentPanel: React.FC<OrderPaymentPanelProps> = ({
           key: init.gateway_key_id,
           amount: init.amount_paise,
           currency: init.currency,
-          name: 'MandiMitra',
+          name: 'Agrimart',
           description: init.description,
           order_id: init.gateway_order_id,
           prefill: { name: init.buyer_name },

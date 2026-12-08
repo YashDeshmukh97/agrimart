@@ -805,7 +805,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ role }) => {
                 </div>
 
                 <p className="border-t border-slate-100 pt-3 text-xs text-slate-500">
-                  Fleet registration and account verification status are managed by MandiMitra Admin Operations.
+                  Fleet registration and account verification status are managed by Agrimart Admin Operations.
                 </p>
               </div>
             )}

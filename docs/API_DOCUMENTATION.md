@@ -1,9 +1,9 @@
-# MandiMitra — API Documentation & Endpoint Contracts
+# Agrimart — API Documentation & Endpoint Contracts
 
 **Base URL:** `/api/v1`  
 **Protocol:** REST over HTTPS (JSON)  
 **Authentication:** Bearer JWT (`Authorization: Bearer <access_token>`)  
-**Version:** 1.0 (Phase 0 Baseline)
+**Version:** 1.1 *(Product renamed to Agrimart; API prefixes & internal JWT issuer/audience `mandimitra-*` preserved)*
 
 ---
 

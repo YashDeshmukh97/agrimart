@@ -1,15 +1,17 @@
-# MandiMitra — Project Requirements Specification
+# Agrimart — Project Requirements Specification
 
-**Version:** 1.0 (Phase 0 Baseline)  
-**Project Name:** MandiMitra  
+**Version:** 1.1 (Rebranded from MandiMitra to Agrimart pre-commit)
+
+**Project Name:** Agrimart *(formerly MandiMitra during Phases 0–11.9.1)*
+
 **Project Type:** AI-powered Agricultural Market Access Web Application (Progressive Web App + Android APK via Capacitor)  
-**Important Platform Note:** MandiMitra is a **React + TypeScript + Vite Web Application** packaged for Android using **Capacitor**—it is **NOT** a React Native application.
+**Important Platform Note:** Agrimart is a **React + TypeScript + Vite Web Application** packaged for Android using **Capacitor**—it is **NOT** a React Native application.
 
 ---
 
 ## 1. Executive Summary
 
-MandiMitra empowers Indian farmers, farmer collectives, and agricultural buyers with transparent market access, direct and collective selling, structured bidding/negotiation, real-time and historical mandi price intelligence, and a multilingual AI assistant (**Kisan Sahayak**) supporting **Hindi, Marathi, and English**.
+Agrimart empowers Indian farmers, farmer collectives, and agricultural buyers with transparent market access, direct and collective selling, structured bidding/negotiation, real-time and historical mandi price intelligence, and a multilingual AI assistant (**Kisan Sahayak**) supporting **Hindi, Marathi, and English**.
 
 The platform is engineered with a mobile-first, accessible design tailored for rural usability while delivering full desktop responsiveness for wholesale buyers and platform administrators.
 
@@ -28,7 +30,7 @@ The platform is engineered with a mobile-first, accessible design tailored for r
 ## 3. Core Modules & Functional Requirements
 
 ### Module 1: Landing Page (`/`)
-- Publicly accessible overview of MandiMitra's value proposition for farmers and buyers.
+- Publicly accessible overview of Agrimart's value proposition for farmers and buyers.
 - Multilingual switcher (**English / हिन्दी / मराठी**) available immediately on landing.
 - Showcase of sample mandi price highlights and featured crops—**explicitly badged `DEMO DATA`** whenever seeded/sample records are shown.
 - Clear role-based onboarding CTAs (*"Join as Farmer"*, *"Join as Buyer"*, *"Sign In"*).
@@ -105,7 +107,7 @@ The platform is engineered with a mobile-first, accessible design tailored for r
 - Answers:
   - General farming & agronomy questions (crop care, soil, seasonal practices).
   - Crop-specific post-harvest grading and storage guidance.
-  - Agricultural market & MandiMitra platform usage guidance.
+  - Agricultural market & Agrimart platform usage guidance.
   - Live/stored **Mandi price queries** retrieved directly from PostgreSQL via backend tools.
   - **Buyer demand & marketplace availability queries** retrieved directly from PostgreSQL via backend tools.
   - User-specific context (farmer's active listings, pending bids, or buyer's orders) scoped strictly to the authenticated user.

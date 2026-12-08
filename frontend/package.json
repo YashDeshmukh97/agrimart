@@ -1,8 +1,8 @@
 {
-  "name": "mandimitra-frontend",
+  "name": "agrimart-frontend",
   "private": true,
   "version": "0.1.0",
-  "description": "MandiMitra — AI-powered Agricultural Market Access Web Application",
+  "description": "Agrimart — AI-powered Agricultural Market Access Web Application",
   "type": "module",
   "scripts": {
     "dev": "vite",

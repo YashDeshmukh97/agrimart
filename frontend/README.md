@@ -1,6 +1,6 @@
-# MandiMitra Frontend
+# Agrimart Frontend
 
-Responsive React + TypeScript + Vite web application for **MandiMitra** (AI-powered Agricultural Market Access Platform), designed for browser/PWA use and future Android APK packaging via Capacitor.
+Responsive React + TypeScript + Vite web application for **Agrimart** (AI-powered Agricultural Market Access Platform), designed for browser/PWA use and future Android APK packaging via Capacitor.
 
 ## Tech Stack
 

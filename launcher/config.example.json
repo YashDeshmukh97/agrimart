@@ -1,0 +1,16 @@
+{
+  "appName": "Agrimart",
+  "composeFile": "docker-compose.yml",
+  "stagingComposeFile": "docker-compose.staging.yml",
+  "frontendUrl": "http://localhost:8080",
+  "backendLiveUrl": "http://127.0.0.1:8000/api/v1/health/live",
+  "backendReadyUrl": "http://127.0.0.1:8000/api/v1/health/ready",
+  "backendDocsUrl": "http://localhost:8000/docs",
+  "proxyReadyUrl": "http://localhost:8080/api/v1/health/ready",
+  "backupDir": "backups",
+  "logTailLines": 100,
+  "dockerStartTimeoutSeconds": 90,
+  "serviceHealthTimeoutSeconds": 120,
+  "trustedGitRemote": "origin",
+  "shortcutName": "Agrimart"
+}

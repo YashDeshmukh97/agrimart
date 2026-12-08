@@ -1,8 +1,8 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Sprout } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { ROUTES } from '../../routes/routeConfig';
+import { BrandMark } from '../ui/BrandMark';
 
 export const Footer: React.FC = () => {
   const { t } = useLanguage();
@@ -13,9 +13,7 @@ export const Footer: React.FC = () => {
         <div className="grid grid-cols-1 gap-8 md:grid-cols-4">
           <div className="md:col-span-2">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-leaf text-white">
-                <Sprout className="h-5 w-5" />
-              </div>
+              <BrandMark className="h-9 w-9" />
               <span className="text-lg font-extrabold text-white">{t.brandName}</span>
             </div>
             <p className="mt-3 max-w-md text-sm text-forest-200">
@@ -70,8 +68,8 @@ export const Footer: React.FC = () => {
         </div>
 
         <div className="mt-8 flex flex-col items-start justify-between gap-2 border-t border-forest-800 pt-6 text-xs text-forest-300 sm:flex-row sm:items-center">
-          <p>© {new Date().getFullYear()} MandiMitra. Phase 1 Frontend Foundation.</p>
-          <p>Sample data displayed in Phase 1 is explicitly labeled DEMO DATA.</p>
+          <p>© {new Date().getFullYear()} Agrimart. Smart Agricultural Market Access Platform.</p>
+          <p>Sample market trend previews remain explicitly labeled DEMO DATA.</p>
         </div>
       </div>
     </footer>

@@ -144,7 +144,7 @@ export async function apiRequest<T>(
     });
   } catch {
     throw new ApiError(
-      'Unable to reach the MandiMitra backend server. Please verify the API is running.',
+      'Unable to reach the Agrimart backend server. Please verify the API is running.',
       0,
       'NETWORK_ERROR'
     );

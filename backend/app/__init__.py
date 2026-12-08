@@ -1,1 +1,1 @@
-"""MandiMitra Backend Application Package."""
+"""Agrimart Backend Application Package."""
