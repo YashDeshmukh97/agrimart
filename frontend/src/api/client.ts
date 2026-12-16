@@ -99,9 +99,13 @@ async function attemptTokenRefresh(): Promise<RefreshOutcome> {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ refresh_token: refreshToken }),
         });
-        if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
           notifyAuthFailure();
           return { accessToken: null, definitivelyRejected: true };
+        }
+        if (!res.ok) {
+          // Transient 5xx/gateway failure: do not log the user out
+          return { accessToken: null, definitivelyRejected: false };
         }
         const data = (await res.json()) as {
           access_token: string;
@@ -121,11 +125,11 @@ async function attemptTokenRefresh(): Promise<RefreshOutcome> {
   return refreshPromise;
 }
 
-export async function apiRequest<T>(
+export async function apiFetchRaw(
   path: string,
   options: RequestInit = {},
   retryOnUnauthorized = true
-): Promise<T> {
+): Promise<Response> {
   const headers = new Headers(options.headers);
   if (!headers.has('Content-Type') && options.body) {
     headers.set('Content-Type', 'application/json');
@@ -166,7 +170,7 @@ export async function apiRequest<T>(
         retryHeaders.set('Content-Type', 'application/json');
       }
       retryHeaders.set('Authorization', `Bearer ${latestAccessToken}`);
-      return apiRequest<T>(path, { ...options, headers: retryHeaders }, false);
+      return apiFetchRaw(path, { ...options, headers: retryHeaders }, false);
     }
 
     const outcome = await attemptTokenRefresh();
@@ -176,7 +180,7 @@ export async function apiRequest<T>(
         retryHeaders.set('Content-Type', 'application/json');
       }
       retryHeaders.set('Authorization', `Bearer ${outcome.accessToken}`);
-      return apiRequest<T>(path, { ...options, headers: retryHeaders }, false);
+      return apiFetchRaw(path, { ...options, headers: retryHeaders }, false);
     }
 
     if (outcome.definitivelyRejected) {
@@ -187,12 +191,35 @@ export async function apiRequest<T>(
     notifyAuthFailure();
   }
 
+  return response;
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options: RequestInit = {},
+  retryOnUnauthorized = true
+): Promise<T> {
+  const response = await apiFetchRaw(path, options, retryOnUnauthorized);
+
+  if (response.status === 204) {
+    // 204 No Content endpoints (e.g. DELETE /ai/sessions/{id} and
+    // DELETE /price-alerts/{id}) intentionally return no body.
+    return undefined as T;
+  }
+
   const text = await response.text();
   let parsed: Record<string, unknown> | null = null;
   if (text) {
     try {
       parsed = JSON.parse(text) as Record<string, unknown>;
     } catch {
+      if (response.ok) {
+        throw new ApiError(
+          'The server returned a successful response that was not valid JSON.',
+          response.status,
+          'INVALID_RESPONSE'
+        );
+      }
       parsed = null;
     }
   }
@@ -209,5 +236,11 @@ export async function apiRequest<T>(
     throw new ApiError(detail, response.status, code, errors);
   }
 
-  return (parsed ?? {}) as T;
+  if (text === '') {
+    // Successful endpoints that legitimately return an empty body map to
+    // undefined rather than a silently fabricated empty object.
+    return undefined as T;
+  }
+
+  return parsed as T;
 }

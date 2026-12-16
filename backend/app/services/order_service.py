@@ -7,13 +7,14 @@ from uuid import UUID
 
 from fastapi import status
 from sqlalchemy import func, or_, select, text
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.exceptions import AppException
 from app.db.base import utc_now
 from app.models.bid import Bid
 from app.models.crop import CropListing
 from app.models.order import Order, OrderHistory
+from app.models.pool import GroupOrderAllocation, GroupPool, GroupPoolMember
 from app.models.user import BuyerProfile, User
 from app.schemas.common import PaginatedResponse
 from app.schemas.order import (
@@ -111,13 +112,63 @@ def _to_history_response(
     )
 
 
-def _to_order_summary(order: Order) -> OrderSummaryResponse:
+def _farmer_has_order_access(order: Order, user_id: UUID) -> bool:
+    if order.farmer_id == user_id:
+        return True
+    if order.pool is not None and order.pool.creator_id == user_id:
+        return True
+    return any(a.farmer_id == user_id for a in (order.allocations or []))
+
+
+def _farmer_can_manage_order(order: Order, user_id: UUID) -> bool:
+    if order.farmer_id == user_id:
+        return True
+    if order.pool is not None and order.pool.creator_id == user_id:
+        return True
+    return False
+
+
+def _to_order_summary(
+    order: Order,
+    *,
+    current_user_id: UUID | None = None,
+) -> OrderSummaryResponse:
     crop_imgs = list(order.listing.image_urls or []) if order.listing is not None else []
     farmer_summary = (
         marketplace_service._build_public_farmer_summary(order.farmer)
         if order.farmer is not None
         else None
     )
+    is_group = order.pool_id is not None
+    pool_title = order.pool.title if order.pool is not None else None
+    allocs = list(order.allocations or [])
+    origin_districts = sorted(
+        {
+            f"{a.farmer.district}, {a.farmer.state}"
+            for a in allocs
+            if a.farmer is not None
+        }
+    )
+    multi_origin_notice: str | None = None
+    if is_group:
+        if origin_districts:
+            multi_origin_notice = (
+                f"Collective pool order across {len(allocs)} participating farmer(s) "
+                f"({'; '.join(origin_districts)}). Pickup coordination across origins applies."
+            )
+        else:
+            multi_origin_notice = "Collective pool order coordinated by the selling pool organizer."
+
+    my_alloc_resp = None
+    if current_user_id is not None and is_group:
+        my_alloc = next((a for a in allocs if a.farmer_id == current_user_id), None)
+        if my_alloc is not None:
+            from app.services import pool_service
+
+            my_alloc_resp = pool_service._build_allocation_response(
+                my_alloc, pool_title=pool_title
+            )
+
     return OrderSummaryResponse(
         id=order.id,
         order_number=order.order_number,
@@ -155,11 +206,17 @@ def _to_order_summary(order: Order) -> OrderSummaryResponse:
         updated_at=order.updated_at,
         farmer=farmer_summary,
         buyer=bid_service._build_public_buyer_summary(order.buyer),
+        pool_id=order.pool_id,
+        pool_title=pool_title,
+        is_group_order=is_group,
+        origin_districts=origin_districts,
+        multi_origin_notice=multi_origin_notice,
+        my_allocation=my_alloc_resp,
     )
 
 
 def _to_order_detail(order: Order, current_user_id: UUID) -> OrderDetailResponse:
-    summary = _to_order_summary(order)
+    summary = _to_order_summary(order, current_user_id=current_user_id)
     return OrderDetailResponse(
         **summary.model_dump(),
         history=[_to_history_response(h, current_user_id) for h in _ordered_history(order)],
@@ -171,6 +228,8 @@ def _load_hydrated_order_or_404(db: Session, order_id: UUID) -> Order:
         select(Order)
         .options(
             joinedload(Order.listing),
+            joinedload(Order.pool),
+            joinedload(Order.allocations).joinedload(GroupOrderAllocation.farmer),
             joinedload(Order.farmer).joinedload(User.farmer_profile),
             joinedload(Order.buyer).joinedload(User.buyer_profile),
             joinedload(Order.history).joinedload(OrderHistory.actor),
@@ -189,10 +248,10 @@ def _load_hydrated_order_or_404(db: Session, order_id: UUID) -> Order:
 def _lock_crop_and_order(db: Session, order_id: UUID) -> tuple[CropListing | None, Order]:
     """
     Acquire row locks in strict canonical hierarchy:
-    crop_listings (when linked) -> orders.
+    group_pools (+ members) / crop_listings (when linked) -> orders (+ allocations).
     """
     meta = db.execute(
-        select(Order.id, Order.listing_id).where(Order.id == order_id)
+        select(Order.id, Order.listing_id, Order.pool_id).where(Order.id == order_id)
     ).first()
     if meta is None:
         raise AppException(
@@ -200,6 +259,21 @@ def _lock_crop_and_order(db: Session, order_id: UUID) -> tuple[CropListing | Non
             code="ORDER_NOT_FOUND",
             status_code=status.HTTP_404_NOT_FOUND,
         )
+
+    if meta.pool_id is not None:
+        db.scalar(
+            select(GroupPool)
+            .where(GroupPool.id == meta.pool_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        db.scalars(
+            select(GroupPoolMember)
+            .where(GroupPoolMember.pool_id == meta.pool_id)
+            .order_by(GroupPoolMember.id.asc())
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).all()
 
     crop: CropListing | None = None
     if meta.listing_id is not None:
@@ -217,6 +291,16 @@ def _lock_crop_and_order(db: Session, order_id: UUID) -> tuple[CropListing | Non
             code="ORDER_NOT_FOUND",
             status_code=status.HTTP_404_NOT_FOUND,
         )
+
+    if meta.pool_id is not None:
+        db.scalars(
+            select(GroupOrderAllocation)
+            .where(GroupOrderAllocation.order_id == order.id)
+            .order_by(GroupOrderAllocation.id.asc())
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).all()
+
     return crop, order
 
 
@@ -285,6 +369,13 @@ def convert_bid_to_order(
         raise AppException(
             detail=f"Only accepted bids can be converted into orders (current bid status: '{bid.status}').",
             code="BID_NOT_ACCEPTED",
+            status_code=status.HTTP_409_CONFLICT,
+        )
+
+    if bid.listing_id != crop.id or bid.quantity_requested <= Decimal("0") or bid.offered_price_per_unit <= Decimal("0"):
+        raise AppException(
+            detail="Accepted bid state is invalid for order conversion.",
+            code="INVALID_BID_FOR_ORDER",
             status_code=status.HTTP_409_CONFLICT,
         )
 
@@ -426,6 +517,8 @@ def list_buyer_orders(
         .outerjoin(User, Order.farmer_id == User.id)
         .options(
             joinedload(Order.listing),
+            joinedload(Order.pool),
+            selectinload(Order.allocations).joinedload(GroupOrderAllocation.farmer),
             joinedload(Order.farmer).joinedload(User.farmer_profile),
             joinedload(Order.buyer).joinedload(User.buyer_profile),
         )
@@ -433,10 +526,10 @@ def list_buyer_orders(
         .order_by(Order.created_at.desc(), Order.id.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
-    ).unique().all()
+    ).all()
 
     return PaginatedResponse[OrderSummaryResponse](
-        items=[_to_order_summary(row) for row in rows],
+        items=[_to_order_summary(row, current_user_id=buyer.id) for row in rows],
         total=total,
         page=page,
         page_size=page_size,
@@ -452,7 +545,17 @@ def list_farmer_orders(
     page: int = 1,
     page_size: int = 12,
 ) -> PaginatedResponse[OrderSummaryResponse]:
-    conditions = [Order.farmer_id == farmer.id]
+    alloc_order_ids = select(GroupOrderAllocation.order_id).where(
+        GroupOrderAllocation.farmer_id == farmer.id
+    )
+    creator_pool_ids = select(GroupPool.id).where(GroupPool.creator_id == farmer.id)
+    conditions = [
+        or_(
+            Order.farmer_id == farmer.id,
+            Order.id.in_(alloc_order_ids),
+            Order.pool_id.in_(creator_pool_ids),
+        )
+    ]
     if status_filter:
         conditions.append(Order.status == status_filter)
     if search and search.strip():
@@ -485,6 +588,8 @@ def list_farmer_orders(
         .outerjoin(BuyerProfile, BuyerProfile.user_id == User.id)
         .options(
             joinedload(Order.listing),
+            joinedload(Order.pool),
+            selectinload(Order.allocations).joinedload(GroupOrderAllocation.farmer),
             joinedload(Order.farmer).joinedload(User.farmer_profile),
             joinedload(Order.buyer).joinedload(User.buyer_profile),
         )
@@ -492,10 +597,10 @@ def list_farmer_orders(
         .order_by(Order.created_at.desc(), Order.id.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
-    ).unique().all()
+    ).all()
 
     return PaginatedResponse[OrderSummaryResponse](
-        items=[_to_order_summary(row) for row in rows],
+        items=[_to_order_summary(row, current_user_id=farmer.id) for row in rows],
         total=total,
         page=page,
         page_size=page_size,
@@ -516,7 +621,7 @@ def get_buyer_order_detail(db: Session, buyer: User, order_id: UUID) -> OrderDet
 
 def get_farmer_order_detail(db: Session, farmer: User, order_id: UUID) -> OrderDetailResponse:
     order = _load_hydrated_order_or_404(db, order_id)
-    if order.farmer_id != farmer.id:
+    if not _farmer_has_order_access(order, farmer.id):
         raise AppException(
             detail="You do not have permission to view another farmer's order.",
             code="FORBIDDEN",
@@ -531,7 +636,7 @@ def get_order_history(
     order = _load_hydrated_order_or_404(db, order_id)
     if (
         order.buyer_id != user.id
-        and order.farmer_id != user.id
+        and not _farmer_has_order_access(order, user.id)
         and user.role != "admin"
     ):
         raise AppException(
@@ -550,7 +655,7 @@ def _apply_farmer_status_transition(
     note: str | None = None,
 ) -> OrderDetailResponse:
     _crop, order = _lock_crop_and_order(db, order_id)
-    if order.farmer_id != farmer.id:
+    if not _farmer_can_manage_order(order, farmer.id):
         raise AppException(
             detail="You do not have permission to modify another farmer's order.",
             code="FORBIDDEN",
@@ -684,6 +789,30 @@ def confirm_receipt_by_buyer(
             reference_type="order",
             reference_id=order.id,
         )
+    elif order.pool_id is not None:
+        notified: set[UUID] = set()
+        for alloc in (order.allocations or []):
+            if alloc.farmer_id not in notified:
+                notified.add(alloc.farmer_id)
+                notification_service.create_notification(
+                    db,
+                    user_id=alloc.farmer_id,
+                    notif_type="order_completed",
+                    title=f"Collective order {order.order_number} completed",
+                    message=f"{buyer.full_name} confirmed receipt of {order.crop_name} ({order.quantity} {order.unit}).",
+                    reference_type="order",
+                    reference_id=order.id,
+                )
+        pool = db.get(GroupPool, order.pool_id)
+        if pool is not None:
+            active_pool_orders = list(
+                db.scalars(
+                    select(Order).where(Order.pool_id == pool.id, Order.status != "cancelled")
+                ).all()
+            )
+            if active_pool_orders and all(o.status == "completed" for o in active_pool_orders):
+                pool.status = "completed"
+                db.add(pool)
 
     db.commit()
     return _to_order_detail(_load_hydrated_order_or_404(db, order.id), buyer.id)
@@ -699,14 +828,14 @@ def cancel_order(
     """
     Cancel an eligible order and atomically restore deducted crop inventory once.
 
-    Locking order: crop_listings -> orders.
+    Locking order: group_pools/crop_listings -> orders.
     Never restores inventory twice, and never reactivates archived/locked listings.
     """
     crop, order = _lock_crop_and_order(db, order_id)
 
     is_authorized = (
         (actor.role == "buyer" and order.buyer_id == actor.id)
-        or (actor.role == "farmer" and order.farmer_id == actor.id)
+        or (actor.role == "farmer" and _farmer_can_manage_order(order, actor.id))
     )
     if not is_authorized:
         raise AppException(
@@ -732,6 +861,22 @@ def cancel_order(
             status_code=status.HTTP_409_CONFLICT,
         )
 
+    pool_allocs: list[GroupOrderAllocation] = []
+    if order.pool_id is not None:
+        pool_allocs = list(
+            db.scalars(
+                select(GroupOrderAllocation)
+                .where(GroupOrderAllocation.order_id == order.id)
+                .order_by(GroupOrderAllocation.id.asc())
+            ).all()
+        )
+        if any(alloc.payout_status == "settled_manually" for alloc in pool_allocs):
+            raise AppException(
+                detail="Collective orders with manually settled farmer payouts cannot be cancelled.",
+                code="SETTLED_ORDER_CANCELLATION_FORBIDDEN",
+                status_code=status.HTTP_409_CONFLICT,
+            )
+
     prev_status = order.status
     clean_reason = _clean_text(payload.reason if payload else None)
 
@@ -743,6 +888,49 @@ def cancel_order(
             crop.status = "active"
         order.inventory_restored = True
         db.add(crop)
+    elif order.pool_id is not None and not order.inventory_restored:
+        pool = db.get(GroupPool, order.pool_id)
+        if pool is not None:
+            member_map = {
+                m.id: m
+                for m in db.scalars(
+                    select(GroupPoolMember).where(GroupPoolMember.pool_id == pool.id)
+                ).all()
+            }
+            for alloc in pool_allocs:
+                if alloc.payout_status != "cancelled":
+                    alloc.payout_status = "cancelled"
+                    db.add(alloc)
+                member = member_map.get(alloc.member_id)
+                if member is not None:
+                    member.allocated_quantity = max(
+                        Decimal("0.000"),
+                        (member.allocated_quantity - alloc.allocated_quantity).quantize(
+                            Decimal("0.001")
+                        ),
+                    )
+                    db.add(member)
+            pool.allocated_quantity = max(
+                Decimal("0.000"),
+                (pool.allocated_quantity - order.quantity).quantize(Decimal("0.001")),
+            )
+            remaining_active_orders = db.scalar(
+                select(func.count(Order.id)).where(
+                    Order.pool_id == pool.id,
+                    Order.id != order.id,
+                    Order.status != "cancelled",
+                )
+            )
+            if int(remaining_active_orders or 0) == 0 and pool.status in ("order_created", "bid_accepted", "sold", "bidding"):
+                pool.status = "locked"
+            elif (
+                int(remaining_active_orders or 0) > 0
+                and (pool.current_quantity - pool.allocated_quantity) > Decimal("0.000")
+                and pool.status in ("order_created", "bid_accepted", "sold")
+            ):
+                pool.status = "bidding"
+            db.add(pool)
+        order.inventory_restored = True
 
     order.status = "cancelled"
     order.cancellation_reason = clean_reason
@@ -792,6 +980,23 @@ def cancel_order(
             reference_type="order",
             reference_id=order.id,
         )
+    elif order.pool_id is not None:
+        notified_ids: set[UUID] = set()
+        for alloc in (order.allocations or []):
+            if alloc.farmer_id != actor.id and alloc.farmer_id not in notified_ids:
+                notified_ids.add(alloc.farmer_id)
+                notification_service.create_notification(
+                    db,
+                    user_id=alloc.farmer_id,
+                    notif_type="order_cancelled",
+                    title=f"Collective order {order.order_number} cancelled",
+                    message=(
+                        f"{actor.full_name} cancelled order {order.order_number} "
+                        f"({order.crop_name}); pool allocation released."
+                    ),
+                    reference_type="order",
+                    reference_id=order.id,
+                )
 
     db.commit()
     return _to_order_detail(_load_hydrated_order_or_404(db, order.id), actor.id)

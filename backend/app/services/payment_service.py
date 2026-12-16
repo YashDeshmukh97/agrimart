@@ -8,9 +8,9 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import status
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.config import settings
 from app.core.exceptions import AppException
@@ -18,6 +18,7 @@ from app.core.logging import logger
 from app.db.base import utc_now
 from app.models.order import Order, OrderHistory
 from app.models.payment import Payment, PaymentRefund, PaymentWebhookEvent
+from app.models.pool import GroupOrderAllocation, GroupPool
 from app.models.system import Notification
 from app.models.user import User
 from app.schemas.common import PaginatedResponse
@@ -207,15 +208,33 @@ def _to_refund_response(refund: PaymentRefund) -> PaymentRefundResponse:
     )
 
 
-def _to_payment_summary(payment: Payment) -> PaymentSummaryResponse:
+def _to_payment_summary(
+    payment: Payment,
+    *,
+    viewer_farmer_id: UUID | None = None,
+) -> PaymentSummaryResponse:
     refunds = list(payment.refunds or [])
     processed_refund, _ = _sum_refunded_amounts(refunds)
+    order = payment.order
+    pool_id = order.pool_id if order is not None else None
+    is_group = pool_id is not None
+    farmer_alloc_amt = None
+    farmer_payout_stat = None
+    if viewer_farmer_id is not None and order is not None and is_group:
+        alloc = next(
+            (a for a in (order.allocations or []) if a.farmer_id == viewer_farmer_id),
+            None,
+        )
+        if alloc is not None:
+            farmer_alloc_amt = alloc.allocated_amount
+            farmer_payout_stat = alloc.payout_status
+
     return PaymentSummaryResponse(
         id=payment.id,
         payment_reference=payment.payment_reference,
         order_id=payment.order_id,
-        order_number=payment.order.order_number if payment.order else "",
-        crop_name=payment.order.crop_name if payment.order else "",
+        order_number=order.order_number if order else "",
+        crop_name=order.crop_name if order else "",
         provider=payment.provider,  # type: ignore[arg-type]
         gateway_order_id=payment.gateway_order_id,
         gateway_payment_id=payment.gateway_payment_id,
@@ -231,6 +250,10 @@ def _to_payment_summary(payment: Payment) -> PaymentSummaryResponse:
         failure_code=payment.failure_code,
         failure_reason=payment.failure_reason,
         refunded_amount=processed_refund,
+        pool_id=pool_id,
+        is_group_order=is_group,
+        farmer_allocated_amount=farmer_alloc_amt,
+        farmer_payout_status=farmer_payout_stat,
         verified_at=payment.verified_at,
         captured_at=payment.captured_at,
         created_at=payment.created_at,
@@ -238,8 +261,12 @@ def _to_payment_summary(payment: Payment) -> PaymentSummaryResponse:
     )
 
 
-def _to_payment_detail(payment: Payment) -> PaymentDetailResponse:
-    summary = _to_payment_summary(payment)
+def _to_payment_detail(
+    payment: Payment,
+    *,
+    viewer_farmer_id: UUID | None = None,
+) -> PaymentDetailResponse:
+    summary = _to_payment_summary(payment, viewer_farmer_id=viewer_farmer_id)
     ordered_refunds = sorted(
         list(payment.refunds or []),
         key=lambda r: (_as_utc(r.created_at), str(r.id)),
@@ -255,7 +282,8 @@ def _load_hydrated_payment_or_404(db: Session, payment_id: UUID) -> Payment:
     payment = db.scalar(
         select(Payment)
         .options(
-            joinedload(Payment.order),
+            joinedload(Payment.order).joinedload(Order.allocations),
+            joinedload(Payment.order).joinedload(Order.pool),
             joinedload(Payment.refunds),
         )
         .where(Payment.id == payment_id)
@@ -437,6 +465,32 @@ def _apply_verified_capture(
             reference_type="order",
             reference_id=order.id,
         )
+    elif order.pool_id is not None:
+        allocations = list(
+            db.scalars(
+                select(GroupOrderAllocation)
+                .where(GroupOrderAllocation.order_id == order.id)
+                .order_by(GroupOrderAllocation.id.asc())
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            ).all()
+        )
+        for alloc in allocations:
+            if alloc.payout_status == "pending_settlement":
+                alloc.payout_status = "ready_for_manual_payout"
+                db.add(alloc)
+            _create_notification_once(
+                db,
+                user_id=alloc.farmer_id,
+                notif_type="payment_captured",
+                title=f"Buyer payment captured for {order.order_number}",
+                message=(
+                    f"Buyer payment verified on collective order {order.order_number}. "
+                    f"Your pro-rata allocation of ₹{alloc.allocated_amount} is ready for manual settlement."
+                ),
+                reference_type="order",
+                reference_id=order.id,
+            )
     return True
 
 
@@ -475,6 +529,13 @@ def _recompute_payment_and_order_refund_state(
         else:
             order.payment_status = "paid"
         db.add(order)
+        if order.pool_id is not None and order.payment_status in ("refunded", "partially_refunded", "refund_pending"):
+            for alloc in db.scalars(
+                select(GroupOrderAllocation).where(GroupOrderAllocation.order_id == order.id)
+            ).all():
+                if alloc.payout_status == "ready_for_manual_payout":
+                    alloc.payout_status = "pending_settlement"
+                    db.add(alloc)
 
 
 def initiate_order_payment(
@@ -1482,10 +1543,16 @@ def initiate_refund(
     payment = next(p for p in order_payments if p.id == payment_lookup.id)
     refunds = _lock_refunds_for_payment(db, payment.id)
 
+    is_pool_creator = (
+        actor.role == "farmer"
+        and order.pool_id is not None
+        and order.pool is not None
+        and order.pool.creator_id == actor.id
+    )
     is_authorized = (
         actor.role == "admin"
         or (actor.role == "buyer" and order.buyer_id == actor.id)
-        or (actor.role == "farmer" and order.farmer_id == actor.id)
+        or (actor.role == "farmer" and (order.farmer_id == actor.id or is_pool_creator))
     )
     if not is_authorized:
         raise AppException(
@@ -1500,6 +1567,23 @@ def initiate_refund(
             code="REFUND_REQUIRES_CANCELLED_ORDER",
             status_code=status.HTTP_409_CONFLICT,
         )
+
+    if order.pool_id is not None and not payment.needs_reconciliation:
+        settled_alloc = db.scalar(
+            select(GroupOrderAllocation.id)
+            .where(
+                GroupOrderAllocation.order_id == order.id,
+                GroupOrderAllocation.payout_status == "settled_manually",
+            )
+            .order_by(GroupOrderAllocation.id.asc())
+            .with_for_update()
+        )
+        if settled_alloc is not None:
+            raise AppException(
+                detail="Cannot refund a collective order after farmer payouts have been manually settled.",
+                code="SETTLED_ORDER_REFUND_FORBIDDEN",
+                status_code=status.HTTP_409_CONFLICT,
+            )
 
     idem_key = _clean_text(
         (payload.idempotency_key if payload else None) or header_idempotency_key
@@ -1592,6 +1676,16 @@ def coordinate_paid_order_cancellation(
             db.add(order)
 
 
+def _farmer_can_view_order_payment(order: Order | None, actor_id: UUID) -> bool:
+    if order is None:
+        return False
+    if order.farmer_id == actor_id:
+        return True
+    if order.pool is not None and order.pool.creator_id == actor_id:
+        return True
+    return any(a.farmer_id == actor_id for a in (order.allocations or []))
+
+
 def list_payment_refunds(
     db: Session,
     *,
@@ -1603,7 +1697,7 @@ def list_payment_refunds(
     if (
         actor.role != "admin"
         and payment.buyer_id != actor.id
-        and (order is None or order.farmer_id != actor.id)
+        and not _farmer_can_view_order_payment(order, actor.id)
     ):
         raise AppException(
             detail="You do not have permission to view refunds for this payment.",
@@ -1628,14 +1722,17 @@ def get_payment_detail(
     if (
         actor.role != "admin"
         and payment.buyer_id != actor.id
-        and (order is None or order.farmer_id != actor.id)
+        and not _farmer_can_view_order_payment(order, actor.id)
     ):
         raise AppException(
             detail="You do not have permission to view another user's payment.",
             code="FORBIDDEN",
             status_code=status.HTTP_403_FORBIDDEN,
         )
-    return _to_payment_detail(payment)
+    return _to_payment_detail(
+        payment,
+        viewer_farmer_id=actor.id if actor.role == "farmer" else None,
+    )
 
 
 def list_buyer_payments(
@@ -1659,13 +1756,12 @@ def list_buyer_payments(
     rows = (
         db.scalars(
             select(Payment)
-            .options(joinedload(Payment.order), joinedload(Payment.refunds))
+            .options(joinedload(Payment.order), selectinload(Payment.refunds))
             .where(*conditions)
             .order_by(Payment.created_at.desc(), Payment.id.desc())
             .offset((page - 1) * page_size)
             .limit(page_size)
         )
-        .unique()
         .all()
     )
     return PaginatedResponse[PaymentSummaryResponse](
@@ -1686,7 +1782,17 @@ def list_farmer_payments(
     page: int = 1,
     page_size: int = 12,
 ) -> PaginatedResponse[PaymentSummaryResponse]:
-    conditions = [Order.farmer_id == farmer.id]
+    alloc_order_ids = select(GroupOrderAllocation.order_id).where(
+        GroupOrderAllocation.farmer_id == farmer.id
+    )
+    creator_pool_ids = select(GroupPool.id).where(GroupPool.creator_id == farmer.id)
+    conditions = [
+        or_(
+            Order.farmer_id == farmer.id,
+            Order.id.in_(alloc_order_ids),
+            Order.pool_id.in_(creator_pool_ids),
+        )
+    ]
     if order_id is not None:
         conditions.append(Payment.order_id == order_id)
     if status_filter:
@@ -1707,17 +1813,20 @@ def list_farmer_payments(
         db.scalars(
             select(Payment)
             .join(Order, Payment.order_id == Order.id)
-            .options(joinedload(Payment.order), joinedload(Payment.refunds))
+            .options(
+                joinedload(Payment.order).selectinload(Order.allocations),
+                joinedload(Payment.order).joinedload(Order.pool),
+                selectinload(Payment.refunds),
+            )
             .where(*conditions)
             .order_by(Payment.created_at.desc(), Payment.id.desc())
             .offset((page - 1) * page_size)
             .limit(page_size)
         )
-        .unique()
         .all()
     )
     return PaginatedResponse[PaymentSummaryResponse](
-        items=[_to_payment_summary(r) for r in rows],
+        items=[_to_payment_summary(r, viewer_farmer_id=farmer.id) for r in rows],
         total=total,
         page=page,
         page_size=page_size,

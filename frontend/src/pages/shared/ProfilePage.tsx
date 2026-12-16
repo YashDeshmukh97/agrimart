@@ -26,7 +26,7 @@ interface ProfilePageProps {
 }
 
 export const ProfilePage: React.FC<ProfilePageProps> = ({ role }) => {
-  const { setLanguage } = useLanguage();
+  const { t, language, setLanguage } = useLanguage();
   const { setAuthenticatedUser, logout } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -152,7 +152,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ role }) => {
       showToast({
         type: 'success',
         title: 'Profile Updated',
-        description: 'Your personal and location details were saved to PostgreSQL.',
+        description: 'Your personal and location details have been updated.',
       });
     } catch (err) {
       showToast({
@@ -324,18 +324,18 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ role }) => {
     <DashboardLayout role={role}>
       <PageHeader
         title={titleRole}
-        subtitle="Manage your verified account details, preferred language, role profile, and security."
+        subtitle={t.profile.subtitle}
       />
 
       {loading ? (
-        <LoadingSpinner label="Loading profile from server..." />
+        <LoadingSpinner label={t.common.loading} />
       ) : loadError || !profile ? (
         <div className="mm-card flex flex-col items-center justify-center p-8 text-center">
           <AlertCircle className="h-8 w-8 text-red-600" />
           <p className="mt-3 text-sm font-bold text-slate-900">{loadError ?? 'Profile unavailable'}</p>
           <button type="button" onClick={() => void fetchProfile()} className="mm-btn-primary mt-4">
             <RefreshCw className="h-4 w-4" />
-            <span>Retry</span>
+            <span>{t.common.retry}</span>
           </button>
         </div>
       ) : (
@@ -350,7 +350,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ role }) => {
                   className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold ${getStatusBadgeStyle(profile.verification_status)}`}
                 >
                   <ShieldCheck className="h-3.5 w-3.5" />
-                  <span>{formatStatusLabel(profile.verification_status)}</span>
+                  <span>{formatStatusLabel(profile.verification_status, language)}</span>
                 </span>
               </div>
 
@@ -423,7 +423,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ role }) => {
                     <span>Updating...</span>
                   </>
                 ) : (
-                  <span>Update Password</span>
+                  <span>{t.profile.updatePassword}</span>
                 )}
               </button>
 
@@ -440,13 +440,13 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ role }) => {
           <div className="space-y-6 lg:col-span-8">
             <form onSubmit={handleSaveBase} className="mm-card space-y-4 p-6">
               <h2 className="text-base font-extrabold text-forest-900">
-                Personal & Location Details
+                {t.profile.personalTitle}
               </h2>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label htmlFor="prof-name" className="mb-1 block text-xs font-bold text-slate-700">
-                    Full Name *
+                    {t.profile.fullName} *
                   </label>
                   <input
                     id="prof-name"
@@ -459,7 +459,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ role }) => {
 
                 <div>
                   <label htmlFor="prof-lang" className="mb-1 block text-xs font-bold text-slate-700">
-                    Preferred Language
+                    {t.profile.language}
                   </label>
                   <select
                     id="prof-lang"
@@ -477,7 +477,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ role }) => {
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div>
                   <label htmlFor="prof-state" className="mb-1 block text-xs font-bold text-slate-700">
-                    State *
+                    {t.profile.state} *
                   </label>
                   <input
                     id="prof-state"
@@ -490,7 +490,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ role }) => {
 
                 <div>
                   <label htmlFor="prof-district" className="mb-1 block text-xs font-bold text-slate-700">
-                    District *
+                    {t.profile.district} *
                   </label>
                   <input
                     id="prof-district"
@@ -503,7 +503,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ role }) => {
 
                 <div>
                   <label htmlFor="prof-village" className="mb-1 block text-xs font-bold text-slate-700">
-                    Village / City
+                    {t.profile.villageOrCity}
                   </label>
                   <input
                     id="prof-village"
@@ -517,7 +517,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ role }) => {
 
               <div>
                 <label htmlFor="prof-address" className="mb-1 block text-xs font-bold text-slate-700">
-                  Address
+                  {t.profile.address}
                 </label>
                 <input
                   id="prof-address"
@@ -534,10 +534,10 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ role }) => {
                   {savingBase ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" />
-                      <span>Saving...</span>
+                      <span>{t.common.saving}</span>
                     </>
                   ) : (
-                    <span>Save Personal Details</span>
+                    <span>{t.profile.savePersonal}</span>
                   )}
                 </button>
               </div>
@@ -546,7 +546,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ role }) => {
             {profile.role === 'farmer' && (
               <form onSubmit={handleSaveFarmerDetails} className="mm-card space-y-4 p-6">
                 <h2 className="text-base font-extrabold text-forest-900">
-                  Farmer & Cooperative Details
+                  {t.profile.farmerTitle}
                 </h2>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -644,10 +644,10 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ role }) => {
                     {savingRoleProfile ? (
                       <>
                         <Loader2 className="h-4 w-4 animate-spin" />
-                        <span>Saving...</span>
+                        <span>{t.common.saving}</span>
                       </>
                     ) : (
-                      <span>Save Farmer Details</span>
+                      <span>{t.profile.saveFarmer}</span>
                     )}
                   </button>
                 </div>
@@ -657,13 +657,13 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ role }) => {
             {profile.role === 'buyer' && (
               <form onSubmit={handleSaveBuyerDetails} className="mm-card space-y-4 p-6">
                 <h2 className="text-base font-extrabold text-forest-900">
-                  Buyer Business & Licensing Details
+                  {t.profile.buyerTitle}
                 </h2>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
                     <label htmlFor="buyer-biz" className="mb-1 block text-xs font-bold text-slate-700">
-                      Business Name *
+                      {t.profile.businessName} *
                     </label>
                     <input
                       id="buyer-biz"
@@ -676,7 +676,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ role }) => {
 
                   <div>
                     <label htmlFor="buyer-type" className="mb-1 block text-xs font-bold text-slate-700">
-                      Business Type *
+                      {t.profile.businessType} *
                     </label>
                     <select
                       id="buyer-type"
@@ -697,7 +697,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ role }) => {
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
                     <label htmlFor="buyer-gst" className="mb-1 block text-xs font-bold text-slate-700">
-                      GST Number
+                      {t.profile.gstNumber}
                     </label>
                     <input
                       id="buyer-gst"
@@ -711,7 +711,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ role }) => {
 
                   <div>
                     <label htmlFor="buyer-lic" className="mb-1 block text-xs font-bold text-slate-700">
-                      Mandi License No.
+                      {t.profile.licenseNumber}
                     </label>
                     <input
                       id="buyer-lic"

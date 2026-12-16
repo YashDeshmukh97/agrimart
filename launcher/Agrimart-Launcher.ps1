@@ -93,17 +93,27 @@ function Load-LauncherConfig {
 }
 
 function Read-DotEnvSummary {
-    $envPath = Join-Path $script:RepoRoot ".env"
-    $summary = @{
-        HasRootEnv   = (Test-Path $envPath)
-        AppEnv       = "development"
-        PaymentMode  = "test"
-        PostgresUser = "mandimitra"
-        PostgresDb   = "mandimitra"
+    param(
+        [string]$EnvPath = ""
+    )
+
+    if ([string]::IsNullOrWhiteSpace($EnvPath)) {
+        $EnvPath = Join-Path $script:RepoRoot ".env"
     }
 
-    if (Test-Path $envPath) {
-        foreach ($line in Get-Content -Path $envPath -Encoding UTF8) {
+    $summary = @{
+        HasRootEnv      = (Test-Path $EnvPath)
+        EnvPath         = $EnvPath
+        AppEnv          = "development"
+        PaymentMode     = "test"
+        PostgresUser    = "mandimitra"
+        PostgresDb      = "mandimitra"
+        GeminiApiKeySet = $false
+        GeminiModel     = "gemini-4-hydrogen"
+    }
+
+    if (Test-Path $EnvPath) {
+        foreach ($line in Get-Content -Path $EnvPath -Encoding UTF8) {
             $trimmed = $line.Trim()
             if ($trimmed -eq "" -or $trimmed.StartsWith("#")) { continue }
             $idx = $trimmed.IndexOf("=")
@@ -111,10 +121,16 @@ function Read-DotEnvSummary {
             $k = $trimmed.Substring(0, $idx).Trim()
             $v = $trimmed.Substring($idx + 1).Trim().Trim('"').Trim("'")
             switch ($k) {
-                "APP_ENV"      { if ($v) { $summary.AppEnv = $v.ToLowerInvariant() } }
-                "PAYMENT_MODE" { if ($v) { $summary.PaymentMode = $v.ToLowerInvariant() } }
+                "APP_ENV"       { if ($v) { $summary.AppEnv = $v.ToLowerInvariant() } }
+                "PAYMENT_MODE"  { if ($v) { $summary.PaymentMode = $v.ToLowerInvariant() } }
                 "POSTGRES_USER" { if ($v) { $summary.PostgresUser = $v } }
-                "POSTGRES_DB"  { if ($v) { $summary.PostgresDb = $v } }
+                "POSTGRES_DB"   { if ($v) { $summary.PostgresDb = $v } }
+                "GEMINI_API_KEY" {
+                    if (-not [string]::IsNullOrWhiteSpace($v) -and ($v -notmatch '^replace-with')) {
+                        $summary.GeminiApiKeySet = $true
+                    }
+                }
+                "GEMINI_MODEL"  { if (-not [string]::IsNullOrWhiteSpace($v)) { $summary.GeminiModel = $v } }
             }
         }
     }
@@ -123,7 +139,87 @@ function Read-DotEnvSummary {
     if ($env:PAYMENT_MODE) { $summary.PaymentMode = $env:PAYMENT_MODE.ToLowerInvariant() }
     if ($env:POSTGRES_USER) { $summary.PostgresUser = $env:POSTGRES_USER }
     if ($env:POSTGRES_DB) { $summary.PostgresDb = $env:POSTGRES_DB }
+    if (-not [string]::IsNullOrWhiteSpace($env:GEMINI_API_KEY) -and ($env:GEMINI_API_KEY -notmatch '^replace-with')) {
+        $summary.GeminiApiKeySet = $true
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:GEMINI_MODEL)) {
+        $summary.GeminiModel = $env:GEMINI_MODEL.Trim()
+    }
     return [PSCustomObject]$summary
+}
+
+function Ensure-RootEnvFile {
+    param(
+        [string]$EnvPath = "",
+        [string]$ExamplePath = "",
+        [switch]$AutoDecline
+    )
+
+    if ([string]::IsNullOrWhiteSpace($EnvPath)) {
+        $EnvPath = Join-Path $script:RepoRoot ".env"
+    }
+    if ([string]::IsNullOrWhiteSpace($ExamplePath)) {
+        $ExamplePath = Join-Path $script:RepoRoot ".env.example"
+    }
+
+    if (Test-Path $EnvPath) {
+        return [PSCustomObject]@{ Exists = $true; Created = $false }
+    }
+
+    if (-not (Test-Path $ExamplePath)) {
+        Write-Host "[WARN] Root .env and .env.example were not found. Compose defaults will be used." -ForegroundColor Yellow
+        return [PSCustomObject]@{ Exists = $false; Created = $false }
+    }
+
+    Write-Host "[INFO] Root .env was not found at '$EnvPath'." -ForegroundColor Yellow
+    if ($AutoDecline -or $NonInteractive) {
+        Write-Host "  To enable custom secrets and Gemini AI, run: Copy-Item .env.example .env" -ForegroundColor Yellow
+        return [PSCustomObject]@{ Exists = $false; Created = $false }
+    }
+
+    $ans = Read-Host "Create root .env from .env.example now (existing files are never overwritten)? [Y/n]"
+    if ([string]::IsNullOrWhiteSpace($ans) -or $ans.Trim().ToLowerInvariant() -eq "y") {
+        Copy-Item -Path $ExamplePath -Destination $EnvPath -Force:$false
+        Write-Host "[OK] Created '$EnvPath' from .env.example." -ForegroundColor Green
+        Write-Host "  Open .env locally in your editor to set GEMINI_API_KEY (never paste keys into terminal or chat)." -ForegroundColor Cyan
+        Write-LauncherLog "Created root .env from .env.example."
+        return [PSCustomObject]@{ Exists = $true; Created = $true }
+    }
+
+    return [PSCustomObject]@{ Exists = $false; Created = $false }
+}
+
+function Get-BackendGeminiStatus {
+    param([string]$ComposePath)
+
+    $cid = Get-ContainerIdForService -ComposePath $ComposePath -Service "backend"
+    if (-not $cid) {
+        return [PSCustomObject]@{ Checked = $false; KeySet = $false; Model = "" }
+    }
+
+    Push-Location $script:RepoRoot
+    try {
+        $prev = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        $py = 'import os; k=bool((os.environ.get("GEMINI_API_KEY") or "").strip()); m=(os.environ.get("GEMINI_MODEL") or "gemini-4-hydrogen").strip(); print(f"KEY={''SET'' if k else ''MISSING''}|MODEL={m}")'
+        $out = & docker compose -f $ComposePath exec -T backend python -c $py 2>$null
+        $code = $LASTEXITCODE
+        $ErrorActionPreference = $prev
+        if ($code -eq 0 -and $out) {
+            $line = ($out | Select-Object -Last 1).Trim()
+            if ($line -match '^KEY=(SET|MISSING)\|MODEL=(.+)$') {
+                return [PSCustomObject]@{
+                    Checked = $true
+                    KeySet  = ($Matches[1] -eq "SET")
+                    Model   = $Matches[2].Trim()
+                }
+            }
+        }
+    } finally {
+        Pop-Location
+    }
+
+    return [PSCustomObject]@{ Checked = $false; KeySet = $false; Model = "" }
 }
 
 function Get-ResolveComposePath {
@@ -561,6 +657,25 @@ function Show-ApplicationStatus {
         $backendProbeLabel = Format-HttpProbeStatus -Probe $beProbe -TimeoutMs $probeTimeoutMs
     }
     $docsEnabled = ($envSummary.AppEnv -in @("development", "test"))
+    $containerGemini = if ($svc["backend"] -in @("Healthy", "Running")) {
+        Get-BackendGeminiStatus -ComposePath $ComposePath
+    } else {
+        [PSCustomObject]@{ Checked = $false; KeySet = $false; Model = "" }
+    }
+    $geminiKeySet = if ($containerGemini.Checked) { $containerGemini.KeySet } else { $envSummary.GeminiApiKeySet }
+    $geminiModel = if ($containerGemini.Checked -and $containerGemini.Model) { $containerGemini.Model } else { $envSummary.GeminiModel }
+    $geminiStatusLabel = if ($geminiKeySet) {
+        "SET (model: $geminiModel)"
+    } else {
+        "MISSING (set GEMINI_API_KEY in root .env; model: $geminiModel)"
+    }
+    $kisanSahayakLabel = if ($svc["backend"] -notin @("Healthy", "Running")) {
+        if ($geminiKeySet) { "Key configured (backend stopped)" } else { "Unavailable (backend stopped; GEMINI_API_KEY missing)" }
+    } elseif ($geminiKeySet) {
+        "Configured (API key present; live Gemini connectivity verified on chat)"
+    } else {
+        "Unavailable (HTTP 503 until GEMINI_API_KEY is configured in root .env)"
+    }
 
     Write-Host ""
     Write-Host "========================================" -ForegroundColor Cyan
@@ -569,6 +684,7 @@ function Show-ApplicationStatus {
     Write-Host ("Host OS           : {0}" -f (Get-WindowsHostInfo))
     Write-Host ("Project Directory : {0}" -f $script:RepoRoot)
     Write-Host ("Compose File      : {0}" -f $ComposePath)
+    Write-Host ("Root .env File    : {0}" -f $(if ($envSummary.HasRootEnv) { "Present" } else { "Missing (using Compose defaults)" }))
     Write-Host ("Docker Engine     : {0}" -f $(if (-not $dockerCli) { "Not installed" } elseif ($engineUp) { "Running" } else { "Stopped" }))
     Write-Host ("Docker Compose    : {0}" -f $(if ($composeOk) { "Available" } else { "Unavailable" }))
     Write-Host "----------------------------------------" -ForegroundColor DarkGray
@@ -581,7 +697,10 @@ function Show-ApplicationStatus {
     Write-Host "----------------------------------------" -ForegroundColor DarkGray
     Write-Host ("App Environment   : {0}" -f $envSummary.AppEnv)
     Write-Host ("Payment Mode      : {0} (live payments disabled)" -f $envSummary.PaymentMode)
+    Write-Host ("Gemini Config     : {0}" -f $geminiStatusLabel)
+    Write-Host ("Kisan Sahayak     : {0}" -f $kisanSahayakLabel)
     Write-Host ("Frontend URL      : {0}" -f $Config.frontendUrl)
+    Write-Host ("Backend URL       : http://localhost:8000")
     Write-Host ("Backend Ready URL : {0}" -f $Config.backendReadyUrl)
     if ($docsEnabled) {
         Write-Host ("API Docs URL      : {0}" -f $Config.backendDocsUrl)
@@ -608,7 +727,15 @@ function Invoke-LaunchAgrimart {
         return 1
     }
 
+    $null = Ensure-RootEnvFile
     $envSummary = Read-DotEnvSummary
+    if (-not $envSummary.GeminiApiKeySet) {
+        Write-Host "[WARN] GEMINI_API_KEY is not configured in root .env (status: MISSING)." -ForegroundColor Yellow
+        Write-Host "  Marketplace, bidding, orders, and logistics will run normally, but Kisan Sahayak AI will return HTTP 503." -ForegroundColor Yellow
+        Write-Host "  To enable Kisan Sahayak, set GEMINI_API_KEY in root .env locally (never paste API keys into chat)." -ForegroundColor Yellow
+    } else {
+        Write-Host ("[OK] GEMINI_API_KEY is configured (status: SET, model: {0})." -f $envSummary.GeminiModel) -ForegroundColor Green
+    }
     if (($ComposePath -like "*staging*") -and (-not $envSummary.HasRootEnv) -and (-not $env:POSTGRES_PASSWORD -or -not $env:JWT_SECRET_KEY)) {
         Write-Host "[ERROR] Staging environment variables are not configured." -ForegroundColor Red
         Write-Host "Copy .env.example to .env and populate POSTGRES_PASSWORD and JWT_SECRET_KEY (32+ chars)." -ForegroundColor Yellow

@@ -1,6 +1,7 @@
 import React from 'react';
 import { AlertCircle, CheckCircle2, Info, TriangleAlert, X } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { ToastMessage } from '../../types';
 
 const iconMap: Record<ToastMessage['type'], React.ReactNode> = {
@@ -19,6 +20,7 @@ const styleMap: Record<ToastMessage['type'], string> = {
 
 export const ToastContainer: React.FC = () => {
   const { toasts, dismissToast } = useToast();
+  const { t } = useLanguage();
 
   if (toasts.length === 0) return null;
 
@@ -41,7 +43,7 @@ export const ToastContainer: React.FC = () => {
           <button
             type="button"
             onClick={() => dismissToast(toast.id)}
-            aria-label="Dismiss notification"
+            aria-label={t.shared.dismissNotification}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
           >
             <X className="h-4 w-4" />

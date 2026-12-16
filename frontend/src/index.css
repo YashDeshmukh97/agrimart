@@ -16,22 +16,77 @@
 
 @layer components {
   .mm-card {
-    @apply rounded-2xl border border-forest-100 bg-white shadow-card;
+    @apply rounded-2xl border border-forest-100 bg-white shadow-card transition-shadow duration-200;
+  }
+
+  .mm-card-interactive {
+    @apply mm-card transition-all duration-200 hover:-translate-y-0.5 hover:border-forest-200 hover:shadow-elevated;
   }
 
   .mm-btn-primary {
-    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-forest px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-forest-600 focus:outline-none focus:ring-2 focus:ring-forest-400 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60;
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-forest px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:bg-forest-600 active:scale-[0.985] focus:outline-none focus:ring-2 focus:ring-forest-400 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60;
   }
 
   .mm-btn-secondary {
-    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-forest-200 bg-white px-5 py-2.5 text-sm font-semibold text-forest transition hover:bg-forest-50 focus:outline-none focus:ring-2 focus:ring-leaf focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60;
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-forest-200 bg-white px-5 py-2.5 text-sm font-semibold text-forest transition-all duration-150 hover:bg-forest-50 active:scale-[0.985] focus:outline-none focus:ring-2 focus:ring-leaf focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60;
   }
 
   .mm-btn-gold {
-    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gold px-5 py-2.5 text-sm font-bold text-forest-900 shadow-sm transition hover:bg-gold-300 focus:outline-none focus:ring-2 focus:ring-gold-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60;
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gold px-5 py-2.5 text-sm font-bold text-forest-900 shadow-sm transition-all duration-150 hover:bg-gold-300 active:scale-[0.985] focus:outline-none focus:ring-2 focus:ring-gold-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60;
   }
 
   .mm-input {
     @apply w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-forest focus:outline-none focus:ring-2 focus:ring-forest/20;
+  }
+
+  .mm-skeleton {
+    background: linear-gradient(90deg, #edf2e8 25%, #f8f9f4 50%, #edf2e8 75%);
+    background-size: 200% 100%;
+    animation: mmShimmer 1.5s ease-in-out infinite;
+  }
+
+  .mm-animate-fade-up {
+    animation: mmFadeUp 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@keyframes mmFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes mmShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-card-interactive,
+  .mm-btn-primary,
+  .mm-btn-secondary,
+  .mm-btn-gold {
+    transition: none;
+  }
+  .mm-card-interactive:hover {
+    transform: none;
+  }
+  .mm-btn-primary:active,
+  .mm-btn-secondary:active,
+  .mm-btn-gold:active {
+    transform: none;
+  }
+  .mm-skeleton,
+  .mm-animate-fade-up {
+    animation: none;
   }
 }

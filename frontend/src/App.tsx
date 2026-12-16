@@ -8,7 +8,7 @@ import {
 import { LoadingSpinner } from './components/ui/LoadingSpinner';
 import { ToastContainer } from './components/ui/Toast';
 import { AuthProvider } from './context/AuthContext';
-import { LanguageProvider } from './context/LanguageContext';
+import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { ToastProvider } from './context/ToastContext';
 import { ROUTES } from './routes/routeConfig';
 
@@ -38,11 +38,17 @@ const FarmerGroupSellingPage = lazy(() =>
 const FarmerPricesPage = lazy(() =>
   import('./pages/farmer/FarmerPricesPage').then((m) => ({ default: m.FarmerPricesPage }))
 );
+const FarmerDemandPage = lazy(() =>
+  import('./pages/farmer/FarmerDemandPage').then((m) => ({ default: m.FarmerDemandPage }))
+);
 const FarmerAssistantPage = lazy(() =>
   import('./pages/farmer/FarmerAssistantPage').then((m) => ({ default: m.FarmerAssistantPage }))
 );
 const BuyerDashboardPage = lazy(() =>
   import('./pages/buyer/BuyerDashboardPage').then((m) => ({ default: m.BuyerDashboardPage }))
+);
+const BuyerPoolsPage = lazy(() =>
+  import('./pages/buyer/BuyerPoolsPage').then((m) => ({ default: m.BuyerPoolsPage }))
 );
 const BuyerBidsPage = lazy(() =>
   import('./pages/buyer/BuyerBidsPage').then((m) => ({ default: m.BuyerBidsPage }))
@@ -97,6 +103,9 @@ const AdminBuyersPage = lazy(() =>
 const AdminListingsPage = lazy(() =>
   import('./pages/admin/AdminListingsPage').then((m) => ({ default: m.AdminListingsPage }))
 );
+const AdminPoolsPage = lazy(() =>
+  import('./pages/admin/AdminPoolsPage').then((m) => ({ default: m.AdminPoolsPage }))
+);
 const AdminOrdersPage = lazy(() =>
   import('./pages/admin/AdminOrdersPage').then((m) => ({ default: m.AdminOrdersPage }))
 );
@@ -119,6 +128,22 @@ const AdminAnalyticsPage = lazy(() =>
   import('./pages/admin/AdminAnalyticsPage').then((m) => ({ default: m.AdminAnalyticsPage }))
 );
 
+const RouteErrorFallback: React.FC<{ message: string; onRetry: () => void }> = ({
+  message,
+  onRetry,
+}) => {
+  const { t } = useLanguage();
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center bg-offwhite px-4 text-center">
+      <h1 className="text-2xl font-extrabold text-forest-900">{t.errors.somethingWentWrong}</h1>
+      <p className="mt-2 max-w-md text-xs text-slate-600">{message}</p>
+      <button type="button" onClick={onRetry} className="mm-btn-primary mt-5">
+        {t.errors.tryAgain}
+      </button>
+    </div>
+  );
+};
+
 class RouteErrorBoundary extends React.Component<
   { children: React.ReactNode },
   { hasError: boolean; message: string }
@@ -135,17 +160,10 @@ class RouteErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex min-h-screen flex-col items-center justify-center bg-offwhite px-4 text-center">
-          <h1 className="text-2xl font-extrabold text-forest-900">Something went wrong</h1>
-          <p className="mt-2 max-w-md text-xs text-slate-600">{this.state.message}</p>
-          <button
-            type="button"
-            onClick={() => this.setState({ hasError: false, message: '' })}
-            className="mm-btn-primary mt-5"
-          >
-            Try Again
-          </button>
-        </div>
+        <RouteErrorFallback
+          message={this.state.message}
+          onRetry={() => this.setState({ hasError: false, message: '' })}
+        />
       );
     }
     return this.props.children;
@@ -158,15 +176,18 @@ const RouteFallback: React.FC = () => (
   </div>
 );
 
-const NotFoundPage: React.FC = () => (
-  <div className="flex min-h-screen flex-col items-center justify-center bg-offwhite px-4 text-center">
-    <h1 className="text-4xl font-extrabold text-forest-900">404</h1>
-    <p className="mt-2 text-sm text-slate-600">The requested Agrimart route was not found.</p>
-    <Link to={ROUTES.PUBLIC.LANDING} className="mm-btn-primary mt-6">
-      Return to Home
-    </Link>
-  </div>
-);
+const NotFoundPage: React.FC = () => {
+  const { t } = useLanguage();
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center bg-offwhite px-4 text-center">
+      <h1 className="text-4xl font-extrabold text-forest-900">404</h1>
+      <p className="mt-2 text-sm text-slate-600">{t.errors.notFoundDesc}</p>
+      <Link to={ROUTES.PUBLIC.LANDING} className="mm-btn-primary mt-6">
+        {t.errors.returnHome}
+      </Link>
+    </div>
+  );
+};
 
 export const App: React.FC = () => {
   return (
@@ -214,6 +235,7 @@ export const App: React.FC = () => {
                       element={<DeliveryDetailPage role="farmer" />}
                     />
                     <Route path={ROUTES.FARMER.PRICES} element={<FarmerPricesPage />} />
+                    <Route path={ROUTES.FARMER.DEMAND} element={<FarmerDemandPage />} />
                     <Route path={ROUTES.FARMER.ASSISTANT} element={<FarmerAssistantPage />} />
                     <Route path={ROUTES.FARMER.PROFILE} element={<ProfilePage role="farmer" />} />
                   </Route>
@@ -229,6 +251,7 @@ export const App: React.FC = () => {
                       path={ROUTES.BUYER.MARKETPLACE_DETAIL}
                       element={<CropDetailPage role="buyer" />}
                     />
+                    <Route path={ROUTES.BUYER.GROUP_POOLS} element={<BuyerPoolsPage />} />
                     <Route path={ROUTES.BUYER.BIDS} element={<BuyerBidsPage />} />
                     <Route path={ROUTES.BUYER.BID_DETAIL} element={<BuyerBidDetailPage />} />
                     <Route path={ROUTES.BUYER.ORDERS} element={<OrdersPage role="buyer" />} />
@@ -266,6 +289,7 @@ export const App: React.FC = () => {
                     <Route path={ROUTES.ADMIN.BUYERS} element={<AdminBuyersPage />} />
                     <Route path={ROUTES.ADMIN.CROPS} element={<AdminListingsPage />} />
                     <Route path={ROUTES.ADMIN.LISTINGS} element={<AdminListingsPage />} />
+                    <Route path={ROUTES.ADMIN.POOLS} element={<AdminPoolsPage />} />
                     <Route path={ROUTES.ADMIN.ORDERS} element={<AdminOrdersPage />} />
                     <Route path={ROUTES.ADMIN.BIDS} element={<AdminBidsPage />} />
                     <Route path={ROUTES.ADMIN.PAYMENTS} element={<AdminPaymentsPage />} />

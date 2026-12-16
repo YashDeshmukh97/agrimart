@@ -36,6 +36,17 @@ def clear_rate_limit_buckets() -> None:
     reset_rate_limiter_cache()
 
 
+_CSV_MULTIPART_OVERHEAD_BYTES = 16_384
+
+
+def _max_request_body_bytes(path: str, method: str) -> int:
+    """Return per-route max body size so CSV imports up to MAX_CSV_UPLOAD_BYTES succeed."""
+    prefix = settings.API_V1_PREFIX
+    if method == "POST" and path == f"{prefix}/admin/mandi-prices/import-csv":
+        return settings.MAX_CSV_UPLOAD_BYTES + _CSV_MULTIPART_OVERHEAD_BYTES
+    return settings.MAX_REQUEST_BODY_BYTES
+
+
 def _rate_limit_rule(path: str, method: str) -> tuple[str, int, bool] | None:
     """Return (scope, limit_per_minute, use_user_secondary_key) if endpoint is throttled."""
     if method == "OPTIONS":
@@ -43,10 +54,14 @@ def _rate_limit_rule(path: str, method: str) -> tuple[str, int, bool] | None:
     prefix = settings.API_V1_PREFIX
     if path in (f"{prefix}/auth/login", f"{prefix}/auth/register", f"{prefix}/auth/refresh"):
         return ("auth", settings.RATE_LIMIT_AUTH_PER_MINUTE, False)
+    if path == f"{prefix}/profile/password" and method == "PUT":
+        return ("password_change", settings.RATE_LIMIT_PASSWORD_CHANGE_PER_MINUTE, True)
     if path.startswith(f"{prefix}/payments/") and method in ("POST", "PATCH"):
         return ("payments", settings.RATE_LIMIT_PAYMENT_PER_MINUTE, True)
     if path.startswith(f"{prefix}/admin/reports/") and path.endswith("/export"):
         return ("admin_export", settings.RATE_LIMIT_ADMIN_EXPORT_PER_MINUTE, True)
+    if path.startswith(f"{prefix}/ai/") and method in ("POST", "DELETE"):
+        return ("ai", settings.RATE_LIMIT_AI_PER_MINUTE, True)
     return None
 
 
@@ -149,7 +164,7 @@ class SecurityHardeningMiddleware(BaseHTTPMiddleware):
         token = _request_id_ctx.set(req_id)
         try:
             # 1. Payload size guard before handler reads large JSON/multipart payloads
-            max_bytes = settings.MAX_REQUEST_BODY_BYTES
+            max_bytes = _max_request_body_bytes(request.url.path, request.method)
             content_length_raw = request.headers.get("Content-Length")
             if content_length_raw:
                 try:

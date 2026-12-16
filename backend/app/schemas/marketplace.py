@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.crop import CropQualityGrade, CropStatus, CropUnit
+from app.schemas.mandi import FreshnessStatus
 
 MarketplaceSortBy = Literal[
     "newest",
@@ -41,7 +42,12 @@ class MandiBenchmarkSummary(BaseModel):
     max_price: Decimal
     unit: str
     recorded_date: date
+    source: str
+    source_reference: str | None = None
+    fetched_at: datetime | None = None
     is_demo: bool
+    age_days: int | None = None
+    freshness_status: FreshnessStatus
 
 
 class MarketplaceCropCardResponse(BaseModel):

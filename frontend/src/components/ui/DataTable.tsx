@@ -19,6 +19,7 @@ interface DataTableProps<T> {
   emptyDescription?: string;
   title?: string;
   showDemoBadge?: boolean;
+  mobileScrollHint?: string;
 }
 
 export function DataTable<T>({
@@ -30,6 +31,7 @@ export function DataTable<T>({
   emptyDescription = 'There are no items matching your current criteria.',
   title,
   showDemoBadge = false,
+  mobileScrollHint,
 }: DataTableProps<T>) {
   if (isLoading) {
     return <LoadingSpinner />;
@@ -40,22 +42,27 @@ export function DataTable<T>({
   }
 
   return (
-    <div className="mm-card overflow-hidden">
+    <div className="mm-card max-w-full overflow-hidden">
       {(title || showDemoBadge) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-forest-100 bg-offwhite-50 px-5 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-forest-100 bg-offwhite-50 px-4 py-3 sm:px-5 sm:py-3.5">
           {title && <h2 className="text-base font-bold text-forest-900">{title}</h2>}
           {showDemoBadge && <DemoDataBadge />}
         </div>
       )}
-      <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-forest-100 text-left text-sm">
+      {mobileScrollHint && (
+        <div className="flex items-center justify-between border-b border-forest-100 bg-forest-50/40 px-4 py-1.5 text-[11px] font-semibold text-forest-700 sm:hidden">
+          <span>← {mobileScrollHint} →</span>
+        </div>
+      )}
+      <div className="w-full overflow-x-auto [-webkit-overflow-scrolling:touch]">
+        <table className="min-w-full divide-y divide-forest-100 text-left text-xs sm:text-sm">
           <thead className="bg-forest-50/70">
             <tr>
               {columns.map((col) => (
                 <th
                   key={col.key}
                   scope="col"
-                  className={`whitespace-nowrap px-4 py-3.5 text-xs font-bold uppercase tracking-wider text-forest-800 ${
+                  className={`whitespace-nowrap px-3 py-2.5 text-[11px] font-bold uppercase tracking-wider text-forest-800 sm:px-4 sm:py-3.5 sm:text-xs ${
                     col.align === 'right'
                       ? 'text-right'
                       : col.align === 'center'
@@ -74,7 +81,7 @@ export function DataTable<T>({
                 {columns.map((col) => (
                   <td
                     key={col.key}
-                    className={`whitespace-nowrap px-4 py-3.5 text-slate-700 ${
+                    className={`whitespace-nowrap px-3 py-2.5 text-slate-700 sm:px-4 sm:py-3.5 ${
                       col.align === 'right'
                         ? 'text-right'
                         : col.align === 'center'

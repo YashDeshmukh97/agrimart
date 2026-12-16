@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" fill="none">
+  <defs>
+    <linearGradient id="bg-potato" x1="0" y1="0" x2="400" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F7F9F5"/>
+      <stop offset="100%" stop-color="#F5EFE4"/>
+    </linearGradient>
+    <radialGradient id="body-potato" cx="40%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#DFBE8B"/>
+      <stop offset="70%" stop-color="#C29659"/>
+      <stop offset="100%" stop-color="#9A703B"/>
+    </radialGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg-potato)"/>
+  <ellipse cx="205" cy="238" rx="108" ry="16" fill="#2A4D36" opacity="0.1"/>
+  <path d="M120 162 C118 122, 162 98, 214 104 C266 110, 294 142, 290 180 C286 218, 240 236, 186 232 C134 228, 122 198, 120 162 Z" fill="url(#body-potato)"/>
+  <ellipse cx="176" cy="144" rx="22" ry="12" transform="rotate(-14 176 144)" fill="#FFFFFF" opacity="0.18"/>
+  <circle cx="164" cy="184" r="3.5" fill="#8A6130" opacity="0.55"/>
+  <circle cx="228" cy="150" r="3" fill="#8A6130" opacity="0.55"/>
+  <circle cx="246" cy="192" r="3.5" fill="#8A6130" opacity="0.55"/>
+  <circle cx="198" cy="204" r="2.5" fill="#8A6130" opacity="0.5"/>
+  <path d="M104 198 C102 172, 128 158, 158 164 C184 170, 198 190, 192 212 C186 232, 152 240, 126 234 C108 230, 106 214, 104 198 Z" fill="#CFA468" stroke="#9A703B" stroke-width="1.5" stroke-opacity="0.35"/>
+</svg>

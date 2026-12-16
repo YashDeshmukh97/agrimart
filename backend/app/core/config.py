@@ -41,7 +41,15 @@ class Settings(BaseSettings):
     )
 
     GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-4-hydrogen"
+    AI_REQUEST_TIMEOUT_SECONDS: float = Field(default=45.0, gt=0, le=120)
+    AI_MAX_TOOL_ROUNDS: int = Field(default=4, ge=1, le=8)
+    AI_MAX_TOOL_CALLS_PER_TURN: int = Field(default=8, ge=1, le=16)
     DATA_GOV_API_KEY: str = ""
+    DATA_GOV_API_BASE_URL: str = "https://api.data.gov.in/resource"
+    DATA_GOV_MANDI_RESOURCE_ID: str = "9ef84268-d588-465a-a308-a864a43d0070"
+    DATA_GOV_HTTP_TIMEOUT_SECONDS: float = Field(default=15.0, gt=0, le=60)
+    DATA_GOV_MAX_RETRIES: int = Field(default=2, ge=0, le=5)
 
     # Phase 8: Payment Gateway Integration (Test Mode by default; never hardcode secrets)
     PAYMENT_PROVIDER: Literal["razorpay"] = "razorpay"
@@ -56,6 +64,7 @@ class Settings(BaseSettings):
 
     # Phase 10 / 11: Security Hardening, Trusted Proxies & Distributed Rate Limiting
     MAX_REQUEST_BODY_BYTES: int = Field(default=1_048_576, gt=0)
+    MAX_CSV_UPLOAD_BYTES: int = Field(default=2_097_152, gt=0)
     RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_BACKEND: Literal["auto", "memory", "redis"] = "auto"
     RATE_LIMIT_FAIL_MODE: Literal["open", "closed"] = "open"
@@ -63,8 +72,10 @@ class Settings(BaseSettings):
     RATE_LIMIT_REDIS_KEY_PREFIX: str = "mandimitra:rl"
     RATE_LIMIT_REDIS_SOCKET_TIMEOUT: float = Field(default=1.0, gt=0)
     RATE_LIMIT_AUTH_PER_MINUTE: int = Field(default=60, gt=0)
+    RATE_LIMIT_PASSWORD_CHANGE_PER_MINUTE: int = Field(default=10, gt=0)
     RATE_LIMIT_PAYMENT_PER_MINUTE: int = Field(default=60, gt=0)
     RATE_LIMIT_ADMIN_EXPORT_PER_MINUTE: int = Field(default=30, gt=0)
+    RATE_LIMIT_AI_PER_MINUTE: int = Field(default=30, gt=0)
     TRUSTED_PROXY_CIDRS: str = ""
 
     @model_validator(mode="after")
@@ -141,6 +152,22 @@ class Settings(BaseSettings):
                 f"{app_env.title()} requires a strong 32+ char non-default JWT_SECRET_KEY."
             )
         return cleaned
+
+    @field_validator("GEMINI_MODEL")
+    @classmethod
+    def validate_gemini_model(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("GEMINI_MODEL must not be empty.")
+        return cleaned
+
+    @property
+    def is_ai_configured(self) -> bool:
+        return bool(self.GEMINI_API_KEY.strip())
+
+    @property
+    def is_data_gov_configured(self) -> bool:
+        return bool(self.DATA_GOV_API_KEY.strip())
 
     @property
     def is_payment_gateway_configured(self) -> bool:

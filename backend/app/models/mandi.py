@@ -14,10 +14,11 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     Uuid,
+    func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import Base, CreatedAtMixin, UUIDPrimaryKeyMixin
+from app.db.base import Base, CreatedAtMixin, UUIDPrimaryKeyMixin, utc_now
 
 if TYPE_CHECKING:
     from app.models.pool import GroupPool
@@ -26,13 +27,16 @@ if TYPE_CHECKING:
 
 class Mandi(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     __tablename__ = "mandis"
+    __table_args__ = (
+        Index("ix_mandis_state_district", "state", "district"),
+    )
 
     name: Mapped[str] = mapped_column(String(150), nullable=False)
     market_code: Mapped[str | None] = mapped_column(String(40), unique=True, nullable=True)
     state: Mapped[str] = mapped_column(String(80), nullable=False)
     district: Mapped[str] = mapped_column(String(80), nullable=False)
-    latitude: Mapped[Decimal] = mapped_column(Numeric(9, 6), nullable=False)
-    longitude: Mapped[Decimal] = mapped_column(Numeric(9, 6), nullable=False)
+    latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
+    longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
     operating_days: Mapped[str] = mapped_column(String(80), nullable=False, default="Mon-Sat")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
@@ -74,9 +78,17 @@ class MandiPrice(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     )
     recorded_date: Mapped[date] = mapped_column(Date, nullable=False)
     source: Mapped[str] = mapped_column(String(80), nullable=False, default="admin_entry")
+    source_reference: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     is_demo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     mandi: Mapped["Mandi"] = relationship(back_populates="prices")
+    created_by: Mapped["User | None"] = relationship(foreign_keys=[created_by_id])
 
 
 class PriceAlert(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
@@ -84,6 +96,7 @@ class PriceAlert(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     __table_args__ = (
         CheckConstraint("target_price > 0", name="ck_price_alerts_target_positive"),
         CheckConstraint("condition IN ('above', 'below')", name="ck_price_alerts_condition"),
+        Index("ix_price_alerts_user_active", "user_id", "is_active"),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
@@ -97,11 +110,22 @@ class PriceAlert(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         nullable=True,
     )
     crop_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    variety: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    state: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    district: Mapped[str | None] = mapped_column(String(80), nullable=True)
     target_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     condition: Mapped[str] = mapped_column(String(10), nullable=False)
+    note: Mapped[str | None] = mapped_column(String(300), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     last_triggered_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=func.now(),
+        onupdate=utc_now,
     )
 
     user: Mapped["User"] = relationship(back_populates="price_alerts")

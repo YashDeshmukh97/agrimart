@@ -1,11 +1,11 @@
 # Agrimart Frontend
 
-Responsive React + TypeScript + Vite web application for **Agrimart** (AI-powered Agricultural Market Access Platform), designed for browser/PWA use and future Android APK packaging via Capacitor.
+Responsive React 18 + TypeScript + Vite web application for **Agrimart** (AI-powered Agricultural Market Access Platform).
 
 ## Tech Stack
 
 - **React 18** + **TypeScript**
-- **Vite**
+- **Vite 6**
 - **Tailwind CSS** (Forest Green `#174D35`, Leaf Green `#4F9D69`, Off White `#F8F9F4`, Harvest Gold `#E5B94B`)
 - **React Router** (`react-router-dom`)
 - **Lucide React**
@@ -19,28 +19,29 @@ Responsive React + TypeScript + Vite web application for **Agrimart** (AI-powere
 ## Setup & Development
 
 1. Navigate to the frontend directory:
-   ```bash
+   ```powershell
    cd frontend
    ```
-2. Copy environment template (used for API integration starting Phase 2):
-   ```bash
-   cp .env.example .env
+2. Copy the environment template (PowerShell):
+   ```powershell
+   Copy-Item .env.example .env
    ```
+   *(Local `npm run dev` defaults `VITE_API_BASE_URL` to `http://localhost:8000/api/v1`. In Docker Compose, the frontend is built with `VITE_API_BASE_URL=/api/v1` and served by Nginx on port `8080`.)*
 3. Install dependencies:
-   ```bash
+   ```powershell
    npm install
    ```
 4. Start the development server:
-   ```bash
+   ```powershell
    npm run dev
    ```
 5. Typecheck and build for production:
-   ```bash
+   ```powershell
    npm run typecheck
    npm run build
    ```
 
-## Phase 1 Status
+## Current Status
 
-- **Implemented:** Design system, multilingual UI (`English`, `हिन्दी`, `मराठी`), Landing Page, reusable UI & layout components, all Public / Farmer / Buyer / Admin route shells, and Recharts visualizations with clearly marked `DEMO DATA`.
-- **Pending Future Phases:** Backend FastAPI + PostgreSQL integration (Phases 2–8), Gemini Kisan Sahayak integration (Phase 9), Leaflet map views & Capacitor Android APK packaging (Phase 11).
+- **Implemented:** Full multi-role UI (`Farmer`, `Buyer`, `Transporter`, `Admin`), multilingual localization (`English`, `हिन्दी`, `मराठी`), crop management with local illustrative SVG previews (`Illustrative Demo Image` attribution), Marketplace, Bidding & Order conversion, Razorpay test-mode checkout, Logistics & Delivery tracking, Mandi Intelligence, Buyer Demand Discovery, Group Selling, and Kisan Sahayak (deterministic database-grounded fallback + optional Gemini integration).
+- **Not Yet Implemented:** Capacitor Android APK packaging (planned future phase).

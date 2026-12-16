@@ -17,7 +17,7 @@ export const Footer: React.FC = () => {
               <span className="text-lg font-extrabold text-white">{t.brandName}</span>
             </div>
             <p className="mt-3 max-w-md text-sm text-forest-200">
-              {t.brandTagline}. Built as a responsive React + TypeScript web application prepared for PWA and Capacitor Android APK delivery.
+              {t.brandTagline}. {t.footer.tagline}
             </p>
             <p className="mt-3 inline-block rounded-lg border border-gold/40 bg-forest-800 px-3 py-1 text-xs font-semibold text-gold-300">
               {t.landing.aiLanguages}
@@ -25,7 +25,7 @@ export const Footer: React.FC = () => {
           </div>
 
           <div>
-            <h3 className="text-xs font-bold uppercase tracking-wider text-gold-300">Accounts</h3>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-gold-300">{t.footer.accountsHeading}</h3>
             <ul className="mt-3 space-y-2 text-sm">
               <li>
                 <Link to={`${ROUTES.PUBLIC.REGISTER}?role=farmer`} className="hover:text-white">
@@ -46,7 +46,7 @@ export const Footer: React.FC = () => {
           </div>
 
           <div>
-            <h3 className="text-xs font-bold uppercase tracking-wider text-gold-300">Platform</h3>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-gold-300">{t.footer.platformHeading}</h3>
             <ul className="mt-3 space-y-2 text-sm">
               <li>
                 <Link to={ROUTES.PUBLIC.LANDING} className="hover:text-white">
@@ -68,8 +68,8 @@ export const Footer: React.FC = () => {
         </div>
 
         <div className="mt-8 flex flex-col items-start justify-between gap-2 border-t border-forest-800 pt-6 text-xs text-forest-300 sm:flex-row sm:items-center">
-          <p>© {new Date().getFullYear()} Agrimart. Smart Agricultural Market Access Platform.</p>
-          <p>Sample market trend previews remain explicitly labeled DEMO DATA.</p>
+          <p>© {new Date().getFullYear()} {t.brandName}. {t.footer.copyrightNote}</p>
+          <p>{t.footer.demoNote}</p>
         </div>
       </div>
     </footer>

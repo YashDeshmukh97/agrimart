@@ -546,3 +546,102 @@ def test_webhook_idempotency_out_of_order_late_capture_and_refund_lifecycle(db_s
         assert part2.status_code == 200
         all_rfnds = client.get(f"/api/v1/payments/{p_late['id']}/refunds", headers=b2_hdrs).json()
         assert [r["status"] for r in all_rfnds] == ["processed", "failed", "processed"]
+
+
+def test_phase_a2_payment_pagination_with_multiple_refunds(db_session: Session):
+    gw = FakeRazorpayGatewayState()
+    with _client_with_gateway(db_session, gw) as client:
+        farmer, buyer, order1 = _setup_placed_order(client, "9855559901", "9855559902", quantity="10.000", price="2000.00")
+        b_hdrs = {"Authorization": f"Bearer {buyer['access_token']}"}
+        f_hdrs = {"Authorization": f"Bearer {farmer['access_token']}"}
+
+        # Create 2 more orders for the same farmer & buyer
+        crop_id = order1["listing_id"]
+        o_ids = [order1["id"]]
+        for _ in range(2):
+            bid = client.post(
+                "/api/v1/bids",
+                headers=b_hdrs,
+                json={"listing_id": crop_id, "offered_price_per_unit": "2000.00", "quantity_requested": "2.000"},
+            ).json()
+            assert client.post(f"/api/v1/farmer/bids/{bid['id']}/accept", headers=f_hdrs).status_code == 200
+            ord_res = client.post(f"/api/v1/orders/from-bid/{bid['id']}", headers=b_hdrs)
+            assert ord_res.status_code == 200
+            o_ids.append(ord_res.json()["id"])
+
+        payment_ids: list[str] = []
+        for idx, oid in enumerate(o_ids):
+            init_res = client.post(f"/api/v1/payments/orders/{oid}/initiate", headers=b_hdrs).json()
+            pid = init_res["payment_id"]
+            payment_ids.append(pid)
+            rp_order_id = init_res["gateway_order_id"]
+            rp_pay_id = f"pay_page_{idx}"
+            gw.payments[rp_pay_id] = {
+                "id": rp_pay_id,
+                "order_id": rp_order_id,
+                "amount": init_res["amount_paise"],
+                "currency": "INR",
+                "status": "captured",
+                "method": "upi",
+            }
+            sig = hmac.new(TEST_KEY_SECRET.encode(), f"{rp_order_id}|{rp_pay_id}".encode(), hashlib.sha256).hexdigest()
+            ver = client.post(
+                "/api/v1/payments/verify",
+                headers=b_hdrs,
+                json={
+                    "razorpay_order_id": rp_order_id,
+                    "razorpay_payment_id": rp_pay_id,
+                    "razorpay_signature": sig,
+                },
+            )
+            assert ver.status_code == 200
+
+        # Add 2 partial PaymentRefund rows on the first payment to trigger collection multiplication
+        p0_uuid = uuid.UUID(payment_ids[0])
+        p0_row = db_session.get(Payment, p0_uuid)
+        assert p0_row is not None
+        db_session.add_all(
+            [
+                PaymentRefund(
+                    refund_reference="REF-PAGE-01",
+                    payment_id=p0_row.id,
+                    order_id=p0_row.order_id,
+                    initiated_by_id=uuid.UUID(buyer["user"]["id"]),
+                    gateway_refund_id="rfnd_page_01",
+                    amount=Decimal("500.00"),
+                    amount_paise=50000,
+                    currency="INR",
+                    reason="Partial quality adjustment 1",
+                    status="processed",
+                ),
+                PaymentRefund(
+                    refund_reference="REF-PAGE-02",
+                    payment_id=p0_row.id,
+                    order_id=p0_row.order_id,
+                    initiated_by_id=uuid.UUID(buyer["user"]["id"]),
+                    gateway_refund_id="rfnd_page_02",
+                    amount=Decimal("700.00"),
+                    amount_paise=70000,
+                    currency="INR",
+                    reason="Partial quality adjustment 2",
+                    status="processed",
+                ),
+            ]
+        )
+        p0_row.refunded_amount = Decimal("1200.00")
+        p0_row.refunded_amount_paise = 120000
+        db_session.commit()
+
+        for endpoint, hdrs in (("/api/v1/payments/my", b_hdrs), ("/api/v1/farmer/payments", f_hdrs)):
+            p1 = client.get(f"{endpoint}?page=1&page_size=2", headers=hdrs).json()
+            p2 = client.get(f"{endpoint}?page=2&page_size=2", headers=hdrs).json()
+            p3 = client.get(f"{endpoint}?page=3&page_size=2", headers=hdrs).json()
+            assert p1["total"] == 3 and p1["total_pages"] == 2 and len(p1["items"]) == 2
+            assert p2["total"] == 3 and p2["total_pages"] == 2 and len(p2["items"]) == 1
+            assert p3["total"] == 3 and p3["items"] == []
+            ids_p1 = [i["id"] for i in p1["items"]]
+            ids_p2 = [i["id"] for i in p2["items"]]
+            assert set(ids_p1).isdisjoint(set(ids_p2))
+            assert set(ids_p1) | set(ids_p2) == set(payment_ids)
+            refunded_item = next(i for i in p1["items"] + p2["items"] if i["id"] == payment_ids[0])
+            assert Decimal(refunded_item["refunded_amount"]) == Decimal("1200.00")

@@ -48,6 +48,27 @@ def get_current_user(
     return user
 
 
+def get_optional_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> User | None:
+    """Return authenticated active user if a valid Bearer token is provided, else None."""
+    if credentials is None or not credentials.credentials:
+        return None
+    try:
+        payload = decode_token(credentials.credentials)
+        if payload.get("type") != "access" or not payload.get("sub") or not payload.get("jti"):
+            return None
+        user_id = UUID(str(payload["sub"]))
+        UUID(str(payload["jti"]))
+    except (jwt.PyJWTError, ValueError):
+        return None
+    user = db.get(User, user_id)
+    if user is None or not user.is_active:
+        return None
+    return user
+
+
 def require_roles(*allowed_roles: str) -> Callable[[User], User]:
     """Build a FastAPI dependency enforcing role-based access control."""
 

@@ -225,6 +225,7 @@ try {
     function global:Test-DockerEngineResponding { return $true }
     function global:Test-DockerComposeAvailable { return $true }
     function global:Get-AlembicCurrentRevision { param($ComposePath) return "20261204_0007 (head)" }
+    function global:Get-BackendGeminiStatus { param($ComposePath) return [PSCustomObject]@{ Checked = $true; KeySet = $true; Model = "gemini-4-hydrogen" } }
     function global:Get-ComposeServiceState {
         param($ComposePath)
         return [ordered]@{ postgres = "Healthy"; redis = "Healthy"; backend = "Healthy"; frontend = "Healthy" }
@@ -234,6 +235,8 @@ try {
     $outHealthy = (Show-ApplicationStatus -Config $cfgTest -ComposePath (Join-Path $PSScriptRoot "..\docker-compose.yml") 6>&1 | Out-String)
     Assert-Contains $outHealthy "Backend           : Healthy" "Show-ApplicationStatus renders Backend Healthy"
     Assert-Contains $outHealthy "Backend HTTP      : Healthy (HTTP 200)" "Show-ApplicationStatus renders Backend HTTP Healthy"
+    Assert-Contains $outHealthy "Gemini Config     : SET (model: gemini-4-hydrogen)" "Show-ApplicationStatus renders Gemini Config SET"
+    Assert-Contains $outHealthy "Kisan Sahayak     : Configured" "Show-ApplicationStatus renders Kisan Sahayak Configured"
 } finally {
     Stop-LoopbackHttpStub -Stub $statusStub
 }
@@ -279,8 +282,44 @@ function global:Get-ComposeServiceState {
     param($ComposePath)
     return [ordered]@{ postgres = "Healthy"; redis = "Healthy"; backend = "Running"; frontend = "Healthy" }
 }
+function global:Get-BackendGeminiStatus { param($ComposePath) return [PSCustomObject]@{ Checked = $true; KeySet = $false; Model = "gemini-4-hydrogen" } }
 $outUnresponsive = (Show-ApplicationStatus -Config $cfgTest -ComposePath (Join-Path $PSScriptRoot "..\docker-compose.yml") 6>&1 | Out-String)
 Assert-Contains $outUnresponsive "Backend HTTP      : Unresponsive (connection failed while running)" "Show-ApplicationStatus renders Backend HTTP Unresponsive"
+Assert-Contains $outUnresponsive "Gemini Config     : MISSING" "Show-ApplicationStatus renders Gemini Config MISSING"
+
+# 10. Read-DotEnvSummary and Ensure-RootEnvFile safety checks (never expose or overwrite secrets)
+$tempEnvDir = Join-Path ([System.IO.Path]::GetTempPath()) ("agrimart_env_test_" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $tempEnvDir -Force | Out-Null
+try {
+    $tempExample = Join-Path $tempEnvDir ".env.example"
+    $tempEnv = Join-Path $tempEnvDir ".env"
+    @(
+        "APP_ENV=development"
+        "GEMINI_API_KEY="
+        "GEMINI_MODEL=gemini-4-hydrogen"
+    ) | Set-Content -Path $tempExample -Encoding UTF8
+
+    $declined = Ensure-RootEnvFile -EnvPath $tempEnv -ExamplePath $tempExample -AutoDecline
+    Assert-Equal $false $declined.Exists "Ensure-RootEnvFile respects AutoDecline when .env missing"
+
+    $fakeSecret = "AIzaSyTestFakeKeyDoNotExpose123"
+    @(
+        "APP_ENV=development"
+        ("GEMINI_API_KEY=" + $fakeSecret)
+        "GEMINI_MODEL=gemini-4-hydrogen"
+    ) | Set-Content -Path $tempEnv -Encoding UTF8
+
+    $existing = Ensure-RootEnvFile -EnvPath $tempEnv -ExamplePath $tempExample -AutoDecline
+    Assert-Equal $true $existing.Exists "Ensure-RootEnvFile detects existing .env"
+    Assert-Equal $false $existing.Created "Ensure-RootEnvFile never overwrites existing .env"
+
+    $summarySet = Read-DotEnvSummary -EnvPath $tempEnv
+    Assert-Equal $true $summarySet.GeminiApiKeySet "Read-DotEnvSummary marks non-empty GEMINI_API_KEY as SET"
+    Assert-Equal "gemini-4-hydrogen" $summarySet.GeminiModel "Read-DotEnvSummary reads GEMINI_MODEL"
+    Assert-Equal $false (($summarySet | Out-String).Contains($fakeSecret)) "Read-DotEnvSummary never exposes GEMINI_API_KEY value"
+} finally {
+    Remove-Item -Path $tempEnvDir -Recurse -Force -ErrorAction SilentlyContinue
+}
 
 Write-Host ""
 Write-Host ("Launcher test summary: {0} passed, {1} failed." -f $script:PassCount, $script:FailCount) -ForegroundColor Cyan

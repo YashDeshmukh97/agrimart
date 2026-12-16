@@ -23,12 +23,13 @@ from app.schemas.marketplace import (
 )
 
 
-def _eligible_conditions() -> list:
+def _eligible_conditions(farmer_model: type[User] = User) -> list:
     """Return canonical SQL predicates for marketplace-visible produce listings."""
     return [
         CropListing.status == "active",
+        CropListing.moderation_status == "clear",
         CropListing.quantity > Decimal("0"),
-        User.is_active.is_(True),
+        farmer_model.is_active.is_(True),
     ]
 
 
@@ -230,7 +231,9 @@ def list_marketplace_crops(
 
 
 def _find_mandi_benchmark(db: Session, crop: CropListing) -> MandiBenchmarkSummary | None:
-    """Retrieve the closest latest mandi price record for benchmark comparison if present."""
+    """Retrieve the closest latest verified (or fallback demo) mandi price record."""
+    from app.services.mandi_service import compute_freshness
+
     match = db.execute(
         select(MandiPrice, Mandi)
         .join(Mandi, MandiPrice.mandi_id == Mandi.id)
@@ -239,6 +242,7 @@ def _find_mandi_benchmark(db: Session, crop: CropListing) -> MandiBenchmarkSumma
             Mandi.is_active.is_(True),
         )
         .order_by(
+            MandiPrice.is_demo.asc(),
             case(
                 (func.lower(Mandi.district) == crop.district.strip().lower(), 0),
                 else_=1,
@@ -256,6 +260,9 @@ def _find_mandi_benchmark(db: Session, crop: CropListing) -> MandiBenchmarkSumma
     if match is None:
         return None
     price_row, mandi_row = match
+    age_days, freshness_status = compute_freshness(
+        price_row.recorded_date, is_demo=bool(price_row.is_demo)
+    )
     return MandiBenchmarkSummary(
         mandi_name=mandi_row.name,
         district=mandi_row.district,
@@ -265,7 +272,12 @@ def _find_mandi_benchmark(db: Session, crop: CropListing) -> MandiBenchmarkSumma
         max_price=price_row.max_price,
         unit=price_row.unit,
         recorded_date=price_row.recorded_date,
+        source=price_row.source,
+        source_reference=price_row.source_reference,
+        fetched_at=price_row.fetched_at,
         is_demo=price_row.is_demo,
+        age_days=age_days,
+        freshness_status=freshness_status,
     )
 
 
@@ -285,7 +297,11 @@ def get_marketplace_crop_detail(
             status_code=status.HTTP_404_NOT_FOUND,
         )
 
-    if crop.status in ("draft", "archived") or not crop.farmer.is_active:
+    if (
+        crop.status in ("draft", "archived")
+        or crop.moderation_status != "clear"
+        or not crop.farmer.is_active
+    ):
         raise AppException(
             detail="This crop listing is private or unavailable for marketplace viewing.",
             code="LISTING_PRIVATE",

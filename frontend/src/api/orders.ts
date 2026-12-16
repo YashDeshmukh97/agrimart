@@ -2,6 +2,7 @@ import { CropQualityGrade, CropUnit } from '../types';
 import { PublicBuyerSummary } from './bids';
 import { apiRequest } from './client';
 import { PublicFarmerSummary } from './marketplace';
+import { GroupOrderAllocationItem } from './pools';
 
 export type OrderStatus =
   | 'placed'
@@ -79,6 +80,12 @@ export interface OrderSummary {
   updated_at: string;
   farmer: PublicFarmerSummary | null;
   buyer: PublicBuyerSummary;
+  pool_id?: string | null;
+  pool_title?: string | null;
+  is_group_order?: boolean;
+  origin_districts?: string[];
+  multi_origin_notice?: string | null;
+  my_allocation?: GroupOrderAllocationItem | null;
 }
 
 export interface OrderDetail extends OrderSummary {

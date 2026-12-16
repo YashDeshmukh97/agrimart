@@ -91,6 +91,10 @@ export interface PaymentSummary {
   failure_code: string | null;
   failure_reason: string | null;
   refunded_amount: string;
+  pool_id?: string | null;
+  is_group_order?: boolean;
+  farmer_allocated_amount?: string | null;
+  farmer_payout_status?: string | null;
   verified_at: string | null;
   captured_at: string | null;
   created_at: string;

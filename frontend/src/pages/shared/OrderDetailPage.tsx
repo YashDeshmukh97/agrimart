@@ -13,9 +13,15 @@ import {
   RefreshCw,
   ShieldCheck,
   Truck,
+  Users,
   XCircle,
 } from 'lucide-react';
 import { ApiError } from '../../api/client';
+import {
+  DeliverySummary,
+  getFarmerDeliveries,
+  getMyBuyerDeliveries,
+} from '../../api/logistics';
 import {
   cancelOrder,
   confirmOrderAsFarmer,
@@ -29,6 +35,7 @@ import {
 } from '../../api/orders';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { OrderDeliveryPanel } from '../../components/logistics/OrderDeliveryPanel';
+import { HarvestJourney } from '../../components/orders/HarvestJourney';
 import { OrderPaymentPanel } from '../../components/payments/OrderPaymentPanel';
 import { CropImage } from '../../components/ui/CropImage';
 import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
@@ -67,10 +74,11 @@ const POST_LOCK_ACTIVE_STATUSES: ReadonlySet<OrderStatus> = new Set([
 
 export const OrderDetailPage: React.FC<OrderDetailPageProps> = ({ role }) => {
   const { orderId } = useParams<{ orderId: string }>();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { showToast } = useToast();
 
   const [order, setOrder] = useState<OrderDetail | null>(null);
+  const [linkedDelivery, setLinkedDelivery] = useState<DeliverySummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -88,6 +96,20 @@ export const OrderDetailPage: React.FC<OrderDetailPageProps> = ({ role }) => {
           ? await getBuyerOrderDetail(orderId)
           : await getFarmerOrderDetail(orderId);
       setOrder(data);
+
+      try {
+        const delRes =
+          role === 'buyer'
+            ? await getMyBuyerDeliveries({ search: data.order_number, page_size: 20 })
+            : await getFarmerDeliveries({ search: data.order_number, page_size: 20 });
+        const matched =
+          delRes.items.find((d) => d.order_id === data.id && d.is_active_attempt) ??
+          delRes.items.find((d) => d.order_id === data.id) ??
+          null;
+        setLinkedDelivery(matched);
+      } catch {
+        setLinkedDelivery(null);
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t.orders.loadError);
     } finally {
@@ -118,7 +140,7 @@ export const OrderDetailPage: React.FC<OrderDetailPageProps> = ({ role }) => {
       case 'cancelled':
         return t.orders.statusCancelled;
       default:
-        return formatStatusLabel(status);
+        return formatStatusLabel(status, language);
     }
   };
 
@@ -200,12 +222,12 @@ export const OrderDetailPage: React.FC<OrderDetailPageProps> = ({ role }) => {
         title={order ? `${order.order_number} — ${order.crop_name}` : t.orders.orderNumberLabel}
         subtitle={
           order
-            ? `${statusLabel(order.status)} • ${formatINR(Number(order.total_amount))}`
+            ? `${statusLabel(order.status)} • ${formatINR(Number(order.total_amount), language)}`
             : ''
         }
         actions={
           <div className="flex flex-wrap gap-2">
-            {order?.bid_id && (
+            {order?.bid_id && !order.is_group_order && (
               <Link
                 to={
                   role === 'buyer'
@@ -238,7 +260,17 @@ export const OrderDetailPage: React.FC<OrderDetailPageProps> = ({ role }) => {
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="space-y-6">
+          <HarvestJourney
+            orderStatus={order.status}
+            delivery={linkedDelivery}
+            confirmedAt={order.confirmed_at}
+            completedAt={order.completed_at}
+            cancelledAt={order.cancelled_at}
+            cancellationReason={order.cancellation_reason}
+          />
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Left Column: Snapshot, Actions, Timeline */}
           <div className="space-y-6 lg:col-span-7">
             {/* Status, Inventory & Fulfilment Actions Card */}
@@ -369,14 +401,63 @@ export const OrderDetailPage: React.FC<OrderDetailPageProps> = ({ role }) => {
               </div>
             </div>
 
-            {/* Phase 8: Gateway Payment, Verification, Retry & Refund History */}
+            {order.is_group_order && (
+              <div className="mm-card border-l-4 border-l-leaf p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Users className="h-5 w-5 text-forest" />
+                    <h2 className="text-base font-bold text-forest-900">
+                      Collective Pool Order{order.pool_title ? ` — ${order.pool_title}` : ''}
+                    </h2>
+                  </div>
+                  {order.origin_districts && order.origin_districts.length > 0 && (
+                    <span className="rounded-lg bg-forest-50 px-2.5 py-1 text-xs font-bold text-forest">
+                      Origins: {order.origin_districts.join(' • ')}
+                    </span>
+                  )}
+                </div>
+                {order.multi_origin_notice && (
+                  <p className="mt-2 rounded-xl bg-gold-50 px-3 py-2 text-xs font-semibold text-gold-900">
+                    {order.multi_origin_notice}
+                  </p>
+                )}
+                {order.my_allocation && (
+                  <div className="mt-3 rounded-xl border border-forest-100 bg-offwhite p-3.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-extrabold text-forest-900">
+                        Your Pro-Rata Share ({order.my_allocation.allocation_share_percentage}%)
+                      </span>
+                      <span
+                        className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${getStatusBadgeStyle(
+                          order.my_allocation.payout_status
+                        )}`}
+                      >
+                        {formatStatusLabel(order.my_allocation.payout_status, language)}
+                      </span>
+                    </div>
+                    <p className="mt-1 font-bold text-slate-700">
+                      {order.my_allocation.allocated_quantity} {order.my_allocation.unit} →{' '}
+                      <span className="text-forest">
+                        {formatINR(Number(order.my_allocation.allocated_amount), language)}
+                      </span>
+                      {order.my_allocation.settlement_reference
+                        ? ` • Settlement Ref: ${order.my_allocation.settlement_reference}`
+                        : ''}
+                    </p>
+                    <p className="mt-1 text-[11px] text-slate-500">{t.pools.manualSettlementNotice}</p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Gateway Payment, Verification, Retry & Refund History */}
             <OrderPaymentPanel
               order={order}
               role={role}
               onOrderUpdated={loadOrder}
             />
 
-            {/* Phase 9: Logistics & Delivery Management */}
+            {/* Logistics & Delivery Management */}
             <OrderDeliveryPanel
               order={order}
               role={role}
@@ -521,6 +602,7 @@ export const OrderDetailPage: React.FC<OrderDetailPageProps> = ({ role }) => {
               </div>
             </div>
           </div>
+        </div>
         </div>
       )}
 

@@ -349,3 +349,66 @@ All endpoints below enforce `require_roles("admin")`, append sanitized events to
 | `GET` | `/admin/audit-logs` | Admin | View chronological append-only `admin_audit_logs` (`action`, `target_type`, `outcome`, `search`, dates). |
 | `GET` | `/admin/reports/{report_type}` | Admin | Paginated SQL operational reports (`users`, `farmers`, `crops`, `orders`, `bids`, `payments`, `refunds`, `deliveries`). |
 | `GET` | `/admin/reports/{report_type}/export` | Admin | Audited, rate-limited, formula-safe CSV export (`text/csv`). |
+
+---
+
+### 2.13 Buyer Demand & Market Discovery (`/demand`, Implemented in Phase D2)
+All endpoints below enforce `require_roles("farmer", "admin")` (`401` unauthenticated, `403` for `buyer`/`transporter`), compute aggregations/filtering/pagination strictly in SQL, reuse `marketplace_service._eligible_conditions()` to exclude `flagged`/`under_review`/`archived`/depleted/inactive-farmer listings, and return strictly anonymized buyer signals without PII.
+
+| Method | Endpoint | Access | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/demand/insights` | Farmer, Admin | SQL-aggregated demand overview, paginated `crop_demands`, `popular_categories`, `location_distribution`, `trend`, `buyer_preferences`, `recent_activity`, `farmer_matches`, and `available_filters`. |
+| `GET` | `/demand/summary` | Farmer, Admin | Concise 30-day PostgreSQL demand snapshot (`overview`, `top_categories`, `farmer_matches`, `has_sufficient_data`) for the Farmer Dashboard. |
+
+**Supported Query Filters on `GET /demand/insights`:**
+- `crop_name` (search crop name or variety)
+- `category`, `variety`
+- `state`, `district` (matches buyer region on open bids / registered profiles and `delivery_state` / `delivery_district` on orders)
+- `period_days` (`1..365`, default `30`), `date_from`, `date_to` (`422 INVALID_FILTER_RANGE` if `date_from > date_to` or span `> 366` days)
+- `sort_by`: `demand_score` (default), `bids_desc`, `orders_desc`, `price_desc`, `recent`
+- `page` (`>= 1`), `page_size` (`1..50`, default `10`)
+
+**Demand Definitions & Lifecycle Rules:**
+1. **Actual Demand vs Declared Preferences (Never Conflated):**
+   - *Open Bid Intent:* Active unconverted `bids` (`pending`, `countered` with `expires_at IS NULL OR expires_at > now`, or `accepted` without an associated `Order`) on `clear`, `active`, non-depleted listings by active buyers/farmers. `rejected`, `withdrawn`, expired, and order-converted bids (`Order.bid_id IS NOT NULL`) are excluded to prevent double-counting.
+   - *Confirmed Order Demand:* Qualifying non-cancelled, non-disputed `orders` (`placed`, `confirmed`, `processing`, `ready_for_pickup`, `dispatched`, `delivered`, `completed`, `pending_confirmation`, `packed`, `in_transit`) by active buyers, excluding orders linked to `flagged`/`under_review`/`archived` listings or inactive sellers.
+   - *Registered Buyer Preferences:* Aggregated separately in SQL (`jsonb_array_elements_text` on PostgreSQL / `json_each` on SQLite) from active `buyer_profiles.preferred_categories` without any `LIMIT 50` truncation.
+2. **Unit Integrity:** Open bid quantities (`bid_volume_by_unit`) and confirmed order quantities (`order_volume_by_unit`) are kept distinct per measurement unit (`kg`, `quintal`, `ton`) and never merged into one aggregate sum.
+3. **Privacy Restrictions:** Responses never expose buyer `full_name`, `phone`, `email`, `business_name`, `gst_number`, `mandi_license_no`, `buyer_id`, or `delivery_address` (`recent_activity` shows only `signal_type`, crop details, district/state, quantity/price, `buyer_business_type`, and timestamp).
+4. **Known Limitations:** Demand signals reflect existing platform transactions and buyer profile preferences rather than a standalone buyer RFQ/tender table; `pool_id`-scoped group pool demand was deferred prior to Phase D3.
+5. **Verification Baseline (Phase D2):** Verified with `82 passed, 0 failed, 0 skipped` inside Linux Docker (`agrimart-backend:latest` on Python 3.12) against PostgreSQL 16 and Redis 7.4, plus Vite production build and browser E2E verification. *(Note: host Windows `.venv` `psycopg_binary` DLL import was blocked by local Windows Application Control policy, so live PG16/Redis 7.4 execution ran in the sanctioned WSL2 Docker backend environment.)*
+
+---
+
+### 2.14 Group Selling & Collective Procurement (`/pools`, `/admin/pools`, Implemented in Phase D3)
+
+Enables multiple farmers to combine eligible active produce into collective selling pools, attract bulk buyer bids, convert an accepted bid atomically into a collective `Order` + deterministic pro-rata `GroupOrderAllocation` records, capture Test-Mode payments, coordinate multi-origin logistics, and perform audited manual settlement verification.
+
+| Method | Endpoint | Access | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/pools` | Public / Auth | Discover `moderation_status='clear'` non-draft pools with SQL filters (`search`, `crop_name`, `category`, `state`, `district`, `status`, `open_for_bids`, `sort_by`, `page`, `page_size`). |
+| `POST` | `/pools` | Farmer | Create a selling pool (`draft` or `open`, optionally contributing an owned active listing atomically). |
+| `GET` | `/pools/my` | Farmer | Paginated pools created by or joined (`joined`/`confirmed`) by the authenticated farmer. |
+| `GET` | `/pools/allocations/my` | Farmer | Paginated pro-rata `GroupOrderAllocation` rows & payout statuses owned by the authenticated farmer. |
+| `GET` | `/pools/{pool_id}` | Public / Auth | Role-aware pool detail (draft/moderated restricted to creator/member/admin; hides other farmers' allocations and hides competing buyers' bids from other buyers and non-participants). |
+| `POST` | `/pools/{pool_id}/join` | Farmer | Atomically reserve quantity from an owned `active`, `clear` listing matching crop/unit/grade/variety and recompute pool fill & member share %. |
+| `POST` | `/pools/{pool_id}/withdraw` | Farmer | Withdraw before lock (`open`/`target_reached`, no active bids), restoring reserved stock back to `CropListing` while retaining immutable `withdrawn` history. |
+| `POST` | `/pools/{pool_id}/open` | Creator, Admin | Publish a `draft` pool to `open`. |
+| `POST` | `/pools/{pool_id}/lock` | Creator, Admin | Lock pool contributions (`open`/`target_reached` -> `locked`) and confirm active members. |
+| `POST` | `/pools/{pool_id}/open-bidding` | Creator, Admin | Confirm contributions and open the pool for collective buyer bids (`bidding`). |
+| `POST` | `/pools/{pool_id}/cancel` | Creator, Admin | Cancel an unallocated pool, reject pending buyer bids, and restore member crop stock. |
+| `POST` | `/pools/{pool_id}/complete` | Creator, Admin | Mark pool `completed` once all linked non-cancelled orders reach `completed`. |
+| `POST` | `/pools/{pool_id}/bids` | Buyer | Place a collective bid on `target_reached`/`locked`/`bidding` clear pools with available capacity. |
+| `PATCH` | `/pools/{pool_id}/bids/{bid_id}` | Buyer | Update buyer's own `pending`/`countered` bid price/quantity/message. |
+| `POST` | `/pools/{pool_id}/bids/{bid_id}/withdraw` | Buyer | Withdraw buyer's own active bid. |
+| `POST` | `/pools/{pool_id}/bids/{bid_id}/accept` | Creator, Admin | Atomically accept bid, create collective `Order` (`farmer_id=NULL, pool_id=pool.id`), compute deterministic largest-remainder `GroupOrderAllocation` shares, and reject competing bids once capacity reaches 0 (idempotent on retries). |
+| `GET` | `/admin/pools` | Admin | Inspect all pools including draft & moderated pools. |
+| `POST` | `/admin/pools/{pool_id}/moderate` | Admin | Moderate pool (`clear`, `flagged`, `under_review`, `archived_by_admin`) with mandatory audit reason and `AdminAuditLog`. |
+| `GET` | `/admin/pools/allocations` | Admin | List collective allocations filterable by `payout_status` (`pending_settlement`, `ready_for_manual_payout`, `settled_manually`, `cancelled`) and `pool_id`. |
+| `POST` | `/admin/pools/allocations/{allocation_id}/settle` | Admin | Record verified manual settlement reference (`settlement_reference`) ONLY when buyer payment is captured (`ready_for_manual_payout`), appending `AdminAuditLog`. |
+
+**Accounting, Settlement & Logistics Guarantees:**
+1. **Deterministic Pro-Rata Allocation:** `pool_service.compute_pro_rata_allocations` distributes quantities (`0.001` precision) and INR amounts (`0.01` precision) via `Decimal` largest-remainder tie-breaking (`joined_at ASC, id ASC`), guaranteeing exact conservation (`SUM(allocated_quantity) == order.quantity` and `SUM(allocated_amount) == order.total_amount`).
+2. **Test-Mode Settlement Integrity:** Capturing buyer payment transitions linked allocations from `pending_settlement` to `ready_for_manual_payout`; automated live disbursements are disabled and `settled_manually` requires explicit administrator settlement verification.
+3. **Multi-Origin Logistics Honesty:** Collective orders (`farmer_id=NULL, pool_id IS NOT NULL`) record `pickup_address_snapshot.is_multi_origin = true` with distinct participating `origin_districts` so buyers and transporters see explicit multi-origin coordination requirements.
+4. **Canonical Lock Ordering:** Pool mutations strictly acquire PostgreSQL `FOR UPDATE` row locks in acyclic order: `GroupPool -> GroupPoolMember(id ASC) -> CropListing(id ASC) -> Bid(id ASC) -> Order(id ASC) -> GroupOrderAllocation(id ASC)`.

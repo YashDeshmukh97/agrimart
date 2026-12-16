@@ -1,5 +1,6 @@
 import { CropQualityGrade, CropStatus, CropUnit, VerificationStatus } from '../types';
 import { apiRequest } from './client';
+import { FreshnessStatus } from './mandis';
 
 export type MarketplaceSortBy =
   | 'newest'
@@ -29,7 +30,12 @@ export interface MandiBenchmarkSummary {
   max_price: string;
   unit: string;
   recorded_date: string;
+  source: string;
+  source_reference: string | null;
+  fetched_at: string | null;
   is_demo: boolean;
+  age_days: number | null;
+  freshness_status: FreshnessStatus;
 }
 
 export interface MarketplaceCropCard {

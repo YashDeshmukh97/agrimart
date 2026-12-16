@@ -64,7 +64,10 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         back_populates="farmer",
         foreign_keys="CropListing.farmer_id",
     )
-    created_pools: Mapped[list["GroupPool"]] = relationship(back_populates="creator")
+    created_pools: Mapped[list["GroupPool"]] = relationship(
+        back_populates="creator",
+        foreign_keys="GroupPool.creator_id",
+    )
     pool_memberships: Mapped[list["GroupPoolMember"]] = relationship(back_populates="farmer")
     bids: Mapped[list["Bid"]] = relationship(back_populates="buyer")
     price_alerts: Mapped[list["PriceAlert"]] = relationship(

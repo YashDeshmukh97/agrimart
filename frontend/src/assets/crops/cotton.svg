@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" fill="none">
+  <defs>
+    <linearGradient id="bg-cotton" x1="0" y1="0" x2="400" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F7F9F5"/>
+      <stop offset="100%" stop-color="#EFF3F0"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg-cotton)"/>
+  <ellipse cx="200" cy="244" rx="88" ry="15" fill="#2A4D36" opacity="0.1"/>
+  <path d="M200 244 L200 186" stroke="#5A422B" stroke-width="7" stroke-linecap="round"/>
+  <path d="M138 176 C144 202, 174 216, 200 202 C226 216, 256 202, 262 176 C236 184, 218 174, 200 164 C182 174, 164 184, 138 176 Z" fill="#6F5135"/>
+  <g fill="#FFFFFF" stroke="#DCE2DD" stroke-width="2">
+    <circle cx="200" cy="122" r="36"/>
+    <circle cx="158" cy="152" r="32"/>
+    <circle cx="242" cy="152" r="32"/>
+    <circle cx="200" cy="162" r="32"/>
+  </g>
+  <path d="M178 138 C192 146, 208 146, 222 138" stroke="#D1D8D3" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

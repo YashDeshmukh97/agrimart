@@ -632,13 +632,21 @@ Added to `crop_listings` without altering existing commercial `status` semantics
 - `moderated_at`: `TIMESTAMPTZ NULLABLE`
 - `moderated_by_id`: `UUID NULLABLE, FK -> users.id ON DELETE SET NULL`
 
+### 3.17 Phase D3 Group Selling Extensions & `group_order_allocations` (`20261210_0009`)
+Extended collective selling without breaking backward compatibility:
+- **`group_pools` additions:** `description` (`TEXT NULLABLE`), `allocated_quantity` (`NUMERIC(12,3) NOT NULL DEFAULT 0`, `CHECK (allocated_quantity >= 0 AND allocated_quantity <= current_quantity)`), `moderation_status` (`VARCHAR(30) NOT NULL DEFAULT 'clear'`), `moderation_reason` (`TEXT NULLABLE`), `moderated_at` (`TIMESTAMPTZ NULLABLE`), `moderated_by_id` (`UUID NULLABLE FK -> users.id`), and expanded `ck_group_pools_status` covering `draft`, `open`, `target_reached`, `locked`, `bidding`, `bid_accepted`, `order_created`, `completed`, `sold`, `cancelled`, `expired`.
+- **`group_pool_members` extensions:** `allocated_quantity` (`NUMERIC(12,3) NOT NULL DEFAULT 0`), `withdrawn_at` (`TIMESTAMPTZ NULLABLE`), `withdrawal_reason` (`TEXT NULLABLE`), `updated_at` (`TIMESTAMPTZ`), plus partial unique index `uq_pool_farmer_active` on `(pool_id, farmer_id) WHERE status IN ('joined', 'confirmed')` preserving withdrawn history and safe re-joins.
+- **`group_order_allocations` (new table):** Deterministic per-farmer quantity & INR entitlements linked to `orders.id`, `group_pools.id`, `group_pool_members.id`, `users.id`, and `crop_listings.id`, tracking `payout_status IN ('pending_settlement', 'ready_for_manual_payout', 'settled_manually', 'cancelled')`, `settlement_reference`, `settled_at`, `pickup_state`, `pickup_district`, `pickup_location_note`, and unique `(order_id, member_id)` (`uq_group_alloc_order_member`).
+
 ---
 
 ## 4. Indexing Strategy
 
 - `users`: `(role, is_active)`, `(state, district)`
 - `crop_listings`: `(status, category, state, district)`, `(crop_name)`, `(farmer_id, status)`, `(moderation_status)`, `(created_at)`
-- `group_pools`: `(status, crop_name, state, district)`, `(deadline_at)`
+- `group_pools`: `(status, crop_name, state, district)`, `(deadline_at)`, `(moderation_status)`
+- `group_pool_members`: `(pool_id, farmer_id) WHERE status IN ('joined', 'confirmed')` (`uq_pool_farmer_active`), `(crop_listing_id, status)`
+- `group_order_allocations`: `(order_id, member_id)` (`uq_group_alloc_order_member`), `(order_id)`, `(farmer_id, payout_status)`, `(pool_id)`
 - `bids`: `(listing_id, status)`, `(pool_id, status)`, `(buyer_id, status)`, `(created_at)`
 - `orders`: `(buyer_id, status)`, `(farmer_id, status)`, `(created_at DESC)`
 - `payments`: `(order_id)`, `(created_at)`

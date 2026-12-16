@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" fill="none">
+  <defs>
+    <linearGradient id="bg-soybean" x1="0" y1="0" x2="400" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F7F9F5"/>
+      <stop offset="100%" stop-color="#F6F2E2"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg-soybean)"/>
+  <ellipse cx="200" cy="242" rx="96" ry="15" fill="#2A4D36" opacity="0.1"/>
+  <path d="M116 146 C142 114, 198 112, 246 138 C222 172, 162 184, 116 146 Z" fill="#5A9A4E" stroke="#3B7233" stroke-width="2.5"/>
+  <circle cx="154" cy="144" r="14" fill="#9FD374" stroke="#46833B" stroke-width="2"/>
+  <circle cx="186" cy="146" r="14" fill="#9FD374" stroke="#46833B" stroke-width="2"/>
+  <circle cx="216" cy="148" r="13" fill="#9FD374" stroke="#46833B" stroke-width="2"/>
+  <ellipse cx="164" cy="212" rx="22" ry="16" transform="rotate(-12 164 212)" fill="#E7C97B" stroke="#B6933E" stroke-width="2"/>
+  <ellipse cx="210" cy="216" rx="22" ry="16" transform="rotate(14 210 216)" fill="#DFBD68" stroke="#B6933E" stroke-width="2"/>
+  <ellipse cx="254" cy="204" rx="20" ry="15" transform="rotate(-8 254 204)" fill="#EAD086" stroke="#B6933E" stroke-width="2"/>
+</svg>

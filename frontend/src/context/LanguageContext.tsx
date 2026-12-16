@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { LanguageCode } from '../types';
 import { translations, TranslationSet } from '../i18n';
 
@@ -37,6 +37,25 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   const t = translations[language];
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+
+    // Keep the document language and localized metadata in sync with the
+    // active application language. This effect runs on startup and whenever
+    // the language changes, so it avoids redundant DOM writes.
+    document.documentElement.lang = language;
+    document.title = t.meta.title;
+
+    const description = document.querySelector('meta[name="description"]');
+    if (description) description.setAttribute('content', t.meta.description);
+
+    const ogTitle = document.querySelector('meta[property="og:title"]');
+    if (ogTitle) ogTitle.setAttribute('content', t.meta.title);
+
+    const ogDescription = document.querySelector('meta[property="og:description"]');
+    if (ogDescription) ogDescription.setAttribute('content', t.meta.description);
+  }, [language, t]);
 
   return (
     <LanguageContext.Provider value={{ language, setLanguage, t }}>

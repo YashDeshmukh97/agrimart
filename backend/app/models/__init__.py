@@ -13,7 +13,7 @@ from app.models.logistics import (
 from app.models.mandi import Mandi, MandiPrice, PriceAlert
 from app.models.order import Order, OrderHistory
 from app.models.payment import Payment, PaymentRefund, PaymentWebhookEvent
-from app.models.pool import GroupPool, GroupPoolMember
+from app.models.pool import GroupOrderAllocation, GroupPool, GroupPoolMember
 from app.models.system import AdminAuditLog, Notification
 from app.models.user import BuyerProfile, FarmerProfile, User
 
@@ -32,6 +32,7 @@ __all__ = [
     "CropListing",
     "GroupPool",
     "GroupPoolMember",
+    "GroupOrderAllocation",
     "Bid",
     "BidNegotiation",
     "Order",

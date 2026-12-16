@@ -49,3 +49,7 @@ launcher/logs/
 Thumbs.db
 android/.gradle/
 android/local.properties
+
+# Local presentation credentials (never commit)
+presentation/*.local.md
+presentation/DEMO_ACCOUNTS.local.md

@@ -60,7 +60,7 @@ interface SidebarProps {
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({ role, mobileOpen, onCloseMobile }) => {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const navItems = ROLE_NAV_ITEMS[role];
@@ -90,12 +90,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ role, mobileOpen, onCloseMobil
           <p className="mt-0.5 truncate text-sm font-bold">{user?.full_name ?? roleTitle}</p>
           {user && (
             <p className="mt-1 text-[11px] text-forest-200">
-              {user.district}, {user.state} • {formatStatusLabel(user.verification_status)}
+              {user.district}, {user.state} • {formatStatusLabel(user.verification_status, language)}
             </p>
           )}
         </div>
 
-        <nav className="space-y-1" aria-label={`${role} sidebar navigation`}>
+        <nav className="space-y-1" aria-label={`${roleTitle} ${t.shared.sidebarNavigation}`}>
           {navItems.map((item) => {
             const Icon = ICONS[item.iconName];
             const translatedLabel =
@@ -141,7 +141,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ role, mobileOpen, onCloseMobil
           className="flex min-h-[42px] w-full items-center gap-2 rounded-xl bg-forest-800 px-3.5 py-2 text-xs font-bold text-gold-200 transition hover:bg-forest-900 hover:text-white"
         >
           <LogOut className="h-4 w-4" />
-          <span>Sign Out</span>
+          <span>{t.shared.signOut}</span>
         </button>
       </div>
     </div>
@@ -162,7 +162,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ role, mobileOpen, onCloseMobil
               <button
                 type="button"
                 onClick={onCloseMobile}
-                aria-label="Close sidebar"
+                aria-label={t.shared.closeSidebar}
                 className="flex h-9 w-9 items-center justify-center rounded-xl text-forest-100 hover:bg-forest-600"
               >
                 <X className="h-5 w-5" />

@@ -230,6 +230,8 @@ class PickupAddressSnapshotSchema(BaseModel):
     locality: str | None = None
     district: str
     state: str
+    is_multi_origin: bool = False
+    origin_districts: list[str] = Field(default_factory=list)
 
 
 class DeliveryAddressSnapshotSchema(BaseModel):

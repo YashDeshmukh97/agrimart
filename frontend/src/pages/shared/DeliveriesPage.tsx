@@ -64,6 +64,12 @@ export const DeliveriesPage: React.FC<DeliveriesPageProps> = ({ role }) => {
       setDeliveries(res.items);
       setTotal(res.total);
       setTotalPages(Math.max(1, res.total_pages));
+      if (role === 'transporter') {
+        const firstTp = res.items.find((d) => d.transporter)?.transporter;
+        if (firstTp) {
+          setAvailability(firstTp.availability_status);
+        }
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to load deliveries.');
     } finally {
@@ -76,6 +82,7 @@ export const DeliveriesPage: React.FC<DeliveriesPageProps> = ({ role }) => {
   }, [loadDeliveries]);
 
   const handleAvailabilityChange = async (next: TransporterAvailability) => {
+    const prevAvailability = availability;
     setAvailability(next);
     try {
       await updateTransporterAvailability(next);
@@ -85,6 +92,7 @@ export const DeliveriesPage: React.FC<DeliveriesPageProps> = ({ role }) => {
         description: `Status is now ${formatStatusLabel(next)}.`,
       });
     } catch (err) {
+      setAvailability(prevAvailability);
       showToast({
         type: 'error',
         title: 'Update Failed',

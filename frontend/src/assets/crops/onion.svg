@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" fill="none">
+  <defs>
+    <linearGradient id="bg-onion" x1="0" y1="0" x2="400" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F7F9F5"/>
+      <stop offset="100%" stop-color="#F3EAEF"/>
+    </linearGradient>
+    <radialGradient id="bulb-onion" cx="42%" cy="40%" r="60%">
+      <stop offset="0%" stop-color="#C84B78"/>
+      <stop offset="65%" stop-color="#9B2C58"/>
+      <stop offset="100%" stop-color="#70183D"/>
+    </radialGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg-onion)"/>
+  <ellipse cx="200" cy="246" rx="88" ry="16" fill="#2A4D36" opacity="0.1"/>
+  <path d="M196 92 C194 64, 186 48, 176 38 M200 90 C202 60, 210 44, 222 34 M204 92 C208 68, 220 56, 232 50" stroke="#4D8B48" stroke-width="5" stroke-linecap="round"/>
+  <path d="M200 84 C182 104, 126 128, 126 178 C126 218, 158 242, 200 242 C242 242, 274 218, 274 178 C274 128, 218 104, 200 84 Z" fill="url(#bulb-onion)"/>
+  <path d="M200 94 C184 124, 166 156, 166 186 C166 212, 180 232, 200 240" stroke="#E78FB0" stroke-width="2.5" stroke-opacity="0.45" fill="none"/>
+  <path d="M200 94 C216 124, 234 156, 234 186 C234 212, 220 232, 200 240" stroke="#E78FB0" stroke-width="2.5" stroke-opacity="0.35" fill="none"/>
+  <ellipse cx="170" cy="154" rx="14" ry="28" transform="rotate(-18 170 154)" fill="#FFFFFF" opacity="0.16"/>
+  <path d="M188 242 L195 252 M200 242 L200 254 M212 242 L205 252" stroke="#B68B59" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

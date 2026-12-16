@@ -4,8 +4,10 @@ import { AlertCircle, ArrowLeft, Crosshair, Loader2, Plus, X } from 'lucide-reac
 import { ApiError } from '../../api/client';
 import { createCrop } from '../../api/crops';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
+import { CropImage } from '../../components/ui/CropImage';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { useToast } from '../../context/ToastContext';
 import { ROUTES } from '../../routes/routeConfig';
 import { CropQualityGrade, CropUnit } from '../../types';
@@ -30,6 +32,7 @@ interface CropFormState {
 
 export const AddCropPage: React.FC = () => {
   const { user } = useAuth();
+  const { t } = useLanguage();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -183,12 +186,12 @@ export const AddCropPage: React.FC = () => {
   return (
     <DashboardLayout role="farmer">
       <PageHeader
-        title="Add Crop Listing"
-        subtitle="Publish a produce lot or save a draft directly to your farm inventory."
+        title={t.crops.addPageTitle}
+        subtitle={t.crops.addPageSubtitle}
         actions={
           <Link to={ROUTES.FARMER.CROPS} className="mm-btn-secondary">
             <ArrowLeft className="h-4 w-4" />
-            <span>Back to My Crops</span>
+            <span>{t.common.back}</span>
           </Link>
         }
       />
@@ -207,7 +210,7 @@ export const AddCropPage: React.FC = () => {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div>
             <label htmlFor="crop-name" className="mb-1 block text-xs font-bold text-slate-700">
-              Crop Name *
+              {t.crops.cropNameLabel} *
             </label>
             <input
               id="crop-name"
@@ -222,7 +225,7 @@ export const AddCropPage: React.FC = () => {
 
           <div>
             <label htmlFor="crop-category" className="mb-1 block text-xs font-bold text-slate-700">
-              Category *
+              {t.crops.categoryLabel} *
             </label>
             <select
               id="crop-category"
@@ -242,7 +245,7 @@ export const AddCropPage: React.FC = () => {
 
           <div>
             <label htmlFor="crop-variety" className="mb-1 block text-xs font-bold text-slate-700">
-              Variety
+              {t.crops.varietyLabel}
             </label>
             <input
               id="crop-variety"
@@ -258,7 +261,7 @@ export const AddCropPage: React.FC = () => {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
           <div>
             <label htmlFor="crop-qty" className="mb-1 block text-xs font-bold text-slate-700">
-              Quantity *
+              {t.crops.quantityLabel} *
             </label>
             <input
               id="crop-qty"
@@ -275,7 +278,7 @@ export const AddCropPage: React.FC = () => {
 
           <div>
             <label htmlFor="crop-unit" className="mb-1 block text-xs font-bold text-slate-700">
-              Unit *
+              {t.crops.unitLabel} *
             </label>
             <select
               id="crop-unit"
@@ -291,7 +294,7 @@ export const AddCropPage: React.FC = () => {
 
           <div>
             <label htmlFor="crop-price" className="mb-1 block text-xs font-bold text-slate-700">
-              Min Price (INR / Unit) *
+              {t.crops.priceLabel} *
             </label>
             <input
               id="crop-price"
@@ -310,7 +313,7 @@ export const AddCropPage: React.FC = () => {
 
           <div>
             <label htmlFor="crop-grade" className="mb-1 block text-xs font-bold text-slate-700">
-              Quality Grade *
+              {t.crops.gradeLabel} *
             </label>
             <select
               id="crop-grade"
@@ -329,7 +332,7 @@ export const AddCropPage: React.FC = () => {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div>
             <label htmlFor="crop-date" className="mb-1 block text-xs font-bold text-slate-700">
-              Harvest Date *
+              {t.crops.harvestDateLabel} *
             </label>
             <input
               id="crop-date"
@@ -343,7 +346,7 @@ export const AddCropPage: React.FC = () => {
 
           <div>
             <label htmlFor="crop-until" className="mb-1 block text-xs font-bold text-slate-700">
-              Available Until
+              {t.crops.availableUntilLabel}
             </label>
             <input
               id="crop-until"
@@ -367,8 +370,8 @@ export const AddCropPage: React.FC = () => {
               onChange={(e) => setForm({ ...form, status: e.target.value as 'active' | 'draft' })}
               className="mm-input"
             >
-              <option value="active">Active (Ready for Market)</option>
-              <option value="draft">Draft (Save Privately)</option>
+              <option value="active">{t.crops.publishListing}</option>
+              <option value="draft">{t.crops.saveAsDraft}</option>
             </select>
           </div>
         </div>
@@ -376,7 +379,7 @@ export const AddCropPage: React.FC = () => {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label htmlFor="crop-state" className="mb-1 block text-xs font-bold text-slate-700">
-              State *
+              {t.crops.stateLabel} *
             </label>
             <input
               id="crop-state"
@@ -390,7 +393,7 @@ export const AddCropPage: React.FC = () => {
 
           <div>
             <label htmlFor="crop-district" className="mb-1 block text-xs font-bold text-slate-700">
-              District *
+              {t.crops.districtLabel} *
             </label>
             <input
               id="crop-district"
@@ -416,7 +419,7 @@ export const AddCropPage: React.FC = () => {
               className="inline-flex items-center gap-1.5 rounded-xl border border-forest-200 bg-white px-3 py-1.5 text-xs font-bold text-forest hover:bg-forest-50"
             >
               <Crosshair className="h-3.5 w-3.5" />
-              <span>{locating ? 'Locating...' : 'Use Current GPS Location'}</span>
+              <span>{locating ? t.common.loading : t.crops.useGpsBtn}</span>
             </button>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -477,11 +480,33 @@ export const AddCropPage: React.FC = () => {
               ))}
             </div>
           )}
+
+          <div className="mt-4 flex flex-col gap-4 rounded-2xl border border-forest-100 bg-offwhite p-4 sm:flex-row sm:items-center">
+            <CropImage
+              src={imageUrls[0]}
+              alt={form.cropName.trim() || form.category || t.marketplace.noImageFallback}
+              cropName={form.cropName}
+              category={form.category}
+              className="h-36 w-full shrink-0 rounded-xl border border-forest-100 sm:w-48"
+            />
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="text-xs font-bold uppercase tracking-wide text-forest-800">
+                {t.crops.previewTitle}
+              </p>
+              <p className="truncate text-sm font-extrabold text-forest-900">
+                {form.cropName.trim() || form.category}
+                {form.variety.trim() ? ` (${form.variety.trim()})` : ''}
+              </p>
+              <p className="text-xs text-slate-600">
+                {imageUrls.length > 0 ? t.crops.previewUploadedNote : t.crops.previewIllustrativeNote}
+              </p>
+            </div>
+          </div>
         </div>
 
         <div>
           <label htmlFor="crop-desc" className="mb-1 block text-xs font-bold text-slate-700">
-            Quality, Packaging & Pickup Notes
+            {t.crops.descriptionLabel}
           </label>
           <textarea
             id="crop-desc"
@@ -495,16 +520,16 @@ export const AddCropPage: React.FC = () => {
 
         <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
           <Link to={ROUTES.FARMER.CROPS} className="mm-btn-secondary">
-            Cancel
+            {t.common.cancel}
           </Link>
           <button type="submit" disabled={submitting} className="mm-btn-primary">
             {submitting ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                <span>Saving Listing...</span>
+                <span>{t.common.saving}</span>
               </>
             ) : (
-              <span>Save Crop Listing</span>
+              <span>{t.crops.saveChanges}</span>
             )}
           </button>
         </div>

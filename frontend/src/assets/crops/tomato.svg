@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" fill="none">
+  <defs>
+    <linearGradient id="bg-tomato" x1="0" y1="0" x2="400" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F7F9F5"/>
+      <stop offset="100%" stop-color="#FBF0EC"/>
+    </linearGradient>
+    <radialGradient id="body-tomato" cx="38%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#F25C44"/>
+      <stop offset="65%" stop-color="#D93622"/>
+      <stop offset="100%" stop-color="#A12012"/>
+    </radialGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg-tomato)"/>
+  <ellipse cx="200" cy="242" rx="92" ry="16" fill="#2A4D36" opacity="0.1"/>
+  <path d="M200 98 C154 96, 118 130, 118 174 C118 216, 154 240, 200 240 C246 240, 282 216, 282 174 C282 130, 246 96, 200 98 Z" fill="url(#body-tomato)"/>
+  <ellipse cx="164" cy="146" rx="18" ry="26" transform="rotate(-24 164 146)" fill="#FFFFFF" opacity="0.22"/>
+  <path d="M200 100 C184 88, 166 94, 156 106 C174 108, 188 106, 200 102 C212 106, 226 108, 244 106 C234 94, 216 88, 200 100 Z" fill="#2F6B3B"/>
+  <path d="M200 100 C192 80, 178 74, 168 78 C178 88, 188 94, 200 100 Z" fill="#448C4F"/>
+  <path d="M200 100 C208 80, 222 74, 232 78 C222 88, 212 94, 200 100 Z" fill="#448C4F"/>
+  <path d="M200 100 C200 82, 202 66, 208 56" stroke="#2F6B3B" stroke-width="6" stroke-linecap="round"/>
+</svg>

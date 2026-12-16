@@ -8,6 +8,7 @@ import {
   RefreshCw,
   RotateCcw,
   SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import { ApiError } from '../../api/client';
 import {
@@ -23,6 +24,7 @@ import { DemoDataBadge } from '../../components/ui/DemoDataBadge';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { SearchBar } from '../../components/ui/SearchBar';
+import { CardGridSkeleton } from '../../components/ui/Skeleton';
 import { useLanguage } from '../../context/LanguageContext';
 import { getMarketplaceDetailPath } from '../../routes/routeConfig';
 import { formatINR } from '../../utils/formatters';
@@ -228,6 +230,72 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({ role }) => {
     return Array.from(merged);
   }, [liveCategories]);
 
+  const activeFilterChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; clear: () => void }> = [];
+    if (urlSearch) {
+      chips.push({
+        key: 'search',
+        label: `"${urlSearch}"`,
+        clear: () => {
+          setSearchInput('');
+          updateUrlParams({ search: null }, true);
+        },
+      });
+    }
+    if (urlCategory !== 'all') {
+      chips.push({
+        key: 'category',
+        label: `${t.marketplace.categoryLabel}: ${urlCategory}`,
+        clear: () => updateUrlParams({ category: 'all' }, true),
+      });
+    }
+    if (urlLocation) {
+      chips.push({
+        key: 'location',
+        label: `${t.marketplace.locationLabel}: ${urlLocation}`,
+        clear: () => {
+          setLocationInput('');
+          updateUrlParams({ location: null }, true);
+        },
+      });
+    }
+    if (urlMinPrice || urlMaxPrice) {
+      chips.push({
+        key: 'price',
+        label: `₹ ${urlMinPrice || '0'} – ${urlMaxPrice || '∞'}`,
+        clear: () => updateUrlParams({ min_price: null, max_price: null }, true),
+      });
+    }
+    if (urlMinQty || urlMaxQty) {
+      chips.push({
+        key: 'qty',
+        label: `Qty ${urlMinQty || '0'} – ${urlMaxQty || '∞'}`,
+        clear: () => updateUrlParams({ min_quantity: null, max_quantity: null }, true),
+      });
+    }
+    if (urlHarvestFrom || urlHarvestTo) {
+      chips.push({
+        key: 'harvest',
+        label: `${urlHarvestFrom || '...'} → ${urlHarvestTo || '...'}`,
+        clear: () => updateUrlParams({ harvest_from: null, harvest_to: null }, true),
+      });
+    }
+    return chips;
+  }, [
+    urlSearch,
+    urlCategory,
+    urlLocation,
+    urlMinPrice,
+    urlMaxPrice,
+    urlMinQty,
+    urlMaxQty,
+    urlHarvestFrom,
+    urlHarvestTo,
+    t.marketplace.categoryLabel,
+    t.marketplace.locationLabel,
+    updateUrlParams,
+  ]);
+
   return (
     <DashboardLayout role={role}>
       <PageHeader
@@ -275,9 +343,81 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({ role }) => {
               >
                 <SlidersHorizontal className="h-4 w-4" />
                 <span>{t.marketplace.filtersToggle}</span>
+                {activeFilterChips.length > 0 && (
+                  <span className="rounded-full bg-forest px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                    {activeFilterChips.length}
+                  </span>
+                )}
               </button>
             </div>
           </div>
+
+          {/* Interactive Category Quick Pills */}
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+            <button
+              type="button"
+              onClick={() => updateUrlParams({ category: 'all' }, true)}
+              className={`rounded-full px-3 py-1 text-xs font-bold transition ${
+                urlCategory === 'all'
+                  ? 'bg-forest text-white shadow-sm'
+                  : 'border border-forest-100 bg-offwhite text-slate-700 hover:border-forest-300 hover:text-forest'
+              }`}
+            >
+              {t.marketplace.allCategories}
+            </button>
+            {categoryOptions.map((cat) => {
+              const liveMatch = liveCategories.find((c) => c.category === cat);
+              const selected = urlCategory === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => updateUrlParams({ category: selected ? 'all' : cat }, true)}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition ${
+                    selected
+                      ? 'bg-forest text-white shadow-sm'
+                      : 'border border-forest-100 bg-offwhite text-slate-700 hover:border-forest-300 hover:text-forest'
+                  }`}
+                >
+                  <span>{cat}</span>
+                  {liveMatch && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                        selected ? 'bg-white/20 text-white' : 'bg-forest-50 text-forest'
+                      }`}
+                    >
+                      {liveMatch.listing_count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Active Dismissible Filter Chips */}
+          {activeFilterChips.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 text-xs">
+              <span className="font-bold text-slate-500">{t.phaseC.activeFiltersLabel}:</span>
+              {activeFilterChips.map((chip) => (
+                <button
+                  key={chip.key}
+                  type="button"
+                  onClick={chip.clear}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-forest-200 bg-forest-50 px-2.5 py-1 font-semibold text-forest-900 transition hover:bg-forest-100"
+                >
+                  <span>{chip.label}</span>
+                  <X className="h-3 w-3 text-forest" />
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="font-bold text-forest hover:underline"
+              >
+                {t.phaseC.clearAllFilters}
+              </button>
+            </div>
+          )}
 
           {/* Multi-filter Panel */}
           {filtersOpen && (
@@ -453,16 +593,7 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({ role }) => {
           </div>
         ) : loading ? (
           /* Loading Skeleton Grid */
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-            {Array.from({ length: 6 }).map((_, idx) => (
-              <div key={idx} className="mm-card overflow-hidden p-4">
-                <div className="h-40 w-full animate-pulse rounded-xl bg-slate-200" />
-                <div className="mt-4 h-4 w-2/3 animate-pulse rounded bg-slate-200" />
-                <div className="mt-2 h-3 w-1/2 animate-pulse rounded bg-slate-100" />
-                <div className="mt-6 h-8 w-full animate-pulse rounded-xl bg-slate-100" />
-              </div>
-            ))}
-          </div>
+          <CardGridSkeleton count={6} />
         ) : items.length === 0 ? (
           <EmptyState
             title={t.marketplace.emptyTitle}
@@ -478,16 +609,26 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({ role }) => {
           <>
             {/* Crop Grid */}
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-              {items.map((crop) => (
+              {items.map((crop) => {
+                const qtyNum = Number(crop.quantity);
+                const stockBadge =
+                  qtyNum <= 0
+                    ? { label: t.phaseC.soldOutTag, cls: 'bg-slate-100 text-slate-700' }
+                    : qtyNum <= 25
+                      ? { label: t.phaseC.lowStockTag, cls: 'bg-gold-100 text-gold-900' }
+                      : { label: t.phaseC.stockAvailableTag, cls: 'bg-white/95 text-forest' };
+
+                return (
                 <div
                   key={crop.id}
-                  className="mm-card flex flex-col justify-between overflow-hidden transition hover:shadow-elevated"
+                  className="mm-card-interactive mm-animate-fade-up flex flex-col justify-between overflow-hidden"
                 >
                   <div>
                     <div className="relative">
                       <CropImage
                         src={crop.image_urls[0]}
                         alt={crop.crop_name}
+                        cropName={crop.crop_name}
                         category={crop.category}
                         className="h-44 w-full"
                       />
@@ -501,6 +642,11 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({ role }) => {
                           <DemoDataBadge />
                         </div>
                       )}
+                      <span
+                        className={`absolute bottom-3 left-3 rounded-full px-2.5 py-0.5 text-[11px] font-bold shadow-sm ${stockBadge.cls}`}
+                      >
+                        {stockBadge.label}
+                      </span>
                     </div>
 
                     <div className="p-5">
@@ -563,7 +709,8 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({ role }) => {
                     </Link>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
 
             {/* Database Pagination Controls */}

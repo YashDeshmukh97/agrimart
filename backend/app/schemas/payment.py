@@ -117,6 +117,10 @@ class PaymentSummaryResponse(BaseModel):
     failure_code: str | None = None
     failure_reason: str | None = None
     refunded_amount: Decimal = Decimal("0.00")
+    pool_id: UUID | None = None
+    is_group_order: bool = False
+    farmer_allocated_amount: Decimal | None = None
+    farmer_payout_status: str | None = None
     verified_at: datetime | None = None
     captured_at: datetime | None = None
     created_at: datetime

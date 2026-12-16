@@ -14,12 +14,12 @@ interface LanguageSwitcherProps {
 }
 
 export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({ compact = false }) => {
-  const { language, setLanguage } = useLanguage();
+  const { language, setLanguage, t } = useLanguage();
 
   return (
     <div className="inline-flex items-center gap-1.5 rounded-xl border border-forest-200 bg-white p-1 shadow-sm">
       {!compact && <Globe className="ml-1.5 h-4 w-4 text-forest-600" aria-hidden="true" />}
-      <div className="flex items-center gap-0.5" role="group" aria-label="Language switcher">
+      <div className="flex items-center gap-0.5" role="group" aria-label={t.shared.languageSwitcher}>
         {LANGUAGES.map((lang) => {
           const active = language === lang.code;
           return (

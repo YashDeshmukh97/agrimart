@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" fill="none">
+  <defs>
+    <linearGradient id="bg-turmeric" x1="0" y1="0" x2="400" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F7F9F5"/>
+      <stop offset="100%" stop-color="#FDF1D6"/>
+    </linearGradient>
+    <linearGradient id="root-turmeric" x1="120" y1="120" x2="280" y2="230" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E79B24"/>
+      <stop offset="100%" stop-color="#B96A0E"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg-turmeric)"/>
+  <ellipse cx="200" cy="242" rx="98" ry="15" fill="#2A4D36" opacity="0.1"/>
+  <path d="M126 164 C122 140, 152 126, 186 138 C214 148, 254 136, 274 156 C288 170, 272 194, 240 192 C214 190, 198 206, 168 204 C138 202, 130 186, 126 164 Z" fill="url(#root-turmeric)"/>
+  <path d="M168 188 C178 212, 204 226, 232 218 C246 214, 250 196, 234 186" fill="#D48216" stroke="#A65C0B" stroke-width="2"/>
+  <ellipse cx="204" cy="212" rx="16" ry="12" transform="rotate(-18 204 212)" fill="#F7B32B" stroke="#C97810" stroke-width="2"/>
+  <path d="M156 148 C154 164, 158 182, 166 194 M192 146 C190 162, 194 178, 200 188 M232 150 C230 166, 234 180, 240 188" stroke="#9D5408" stroke-width="2" stroke-opacity="0.45" stroke-linecap="round"/>
+</svg>

@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import status
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.exceptions import AppException
 from app.db.base import utc_now
@@ -224,9 +224,15 @@ def _lock_crop_and_bid(db: Session, bid_id: UUID) -> tuple[CropListing, Bid]:
 
 
 def _ensure_listing_eligible_for_bidding(crop: CropListing) -> None:
-    if not crop.farmer.is_active:
+    if crop.farmer is None or not crop.farmer.is_active:
         raise AppException(
             detail="This crop listing is no longer available.",
+            code="LISTING_UNAVAILABLE",
+            status_code=status.HTTP_409_CONFLICT,
+        )
+    if crop.moderation_status != "clear":
+        raise AppException(
+            detail="This crop listing is currently unavailable due to moderation review.",
             code="LISTING_UNAVAILABLE",
             status_code=status.HTTP_409_CONFLICT,
         )
@@ -361,14 +367,14 @@ def list_buyer_bids(
         .options(
             joinedload(Bid.listing).joinedload(CropListing.farmer).joinedload(User.farmer_profile),
             joinedload(Bid.buyer).joinedload(User.buyer_profile),
-            joinedload(Bid.negotiations).joinedload(BidNegotiation.sender),
+            selectinload(Bid.negotiations).joinedload(BidNegotiation.sender),
             joinedload(Bid.order),
         )
         .where(*conditions)
         .order_by(Bid.updated_at.desc(), Bid.id.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
-    ).unique().all()
+    ).all()
 
     return PaginatedResponse[BidSummaryResponse](
         items=[_to_bid_summary(row) for row in rows],
@@ -423,14 +429,14 @@ def list_farmer_bids(
         .options(
             joinedload(Bid.listing).joinedload(CropListing.farmer).joinedload(User.farmer_profile),
             joinedload(Bid.buyer).joinedload(User.buyer_profile),
-            joinedload(Bid.negotiations).joinedload(BidNegotiation.sender),
+            selectinload(Bid.negotiations).joinedload(BidNegotiation.sender),
             joinedload(Bid.order),
         )
         .where(*conditions)
         .order_by(Bid.updated_at.desc(), Bid.id.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
-    ).unique().all()
+    ).all()
 
     return PaginatedResponse[BidSummaryResponse](
         items=[_to_bid_summary(row) for row in rows],

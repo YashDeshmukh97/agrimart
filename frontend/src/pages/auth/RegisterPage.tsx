@@ -6,12 +6,14 @@ import { ApiError } from '../../api/client';
 import { Footer } from '../../components/layout/Footer';
 import { Navbar } from '../../components/layout/Navbar';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { useToast } from '../../context/ToastContext';
 import { getRoleDashboardPath, ROUTES } from '../../routes/routeConfig';
 import { LanguageCode } from '../../types';
 
 export const RegisterPage: React.FC = () => {
   const { register } = useAuth();
+  const { t } = useLanguage();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -39,26 +41,26 @@ export const RegisterPage: React.FC = () => {
     const nextErrors: Record<string, string> = {};
 
     if (fullName.trim().length < 2) {
-      nextErrors.fullName = 'Full name is required (min 2 characters).';
+      nextErrors.fullName = t.auth.errFullName;
     }
     const normalizedPhone = phone.replace(/[\s\-()]/g, '').replace(/^(\+91|91)/, '');
     if (!/^[6-9]\d{9}$/.test(normalizedPhone)) {
-      nextErrors.phone = 'Enter a valid 10-digit Indian mobile number.';
+      nextErrors.phone = t.auth.errPhone;
     }
     if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      nextErrors.email = 'Enter a valid email address.';
+      nextErrors.email = t.auth.errEmail;
     }
     if (stateName.trim().length < 2) {
-      nextErrors.stateName = 'State is required.';
+      nextErrors.stateName = t.auth.errState;
     }
     if (district.trim().length < 2) {
-      nextErrors.district = 'District is required.';
+      nextErrors.district = t.auth.errDistrict;
     }
     if (role === 'buyer' && businessName.trim() && businessName.trim().length < 2) {
-      nextErrors.businessName = 'Business name must be at least 2 characters.';
+      nextErrors.businessName = t.auth.errBusinessName;
     }
     if (password.length < 8) {
-      nextErrors.password = 'Password must be at least 8 characters.';
+      nextErrors.password = t.auth.errPassword;
     }
 
     setErrors(nextErrors);
@@ -82,15 +84,15 @@ export const RegisterPage: React.FC = () => {
 
       showToast({
         type: 'success',
-        title: 'Account Created Successfully',
-        description: `Welcome to Agrimart, ${user.full_name}.`,
+        title: t.auth.accountCreated,
+        description: `${t.auth.welcomeToBrand}, ${user.full_name}.`,
       });
       navigate(getRoleDashboardPath(user.role), { replace: true });
     } catch (err) {
       const message =
         err instanceof ApiError
           ? err.message
-          : 'Unable to complete registration. Please try again.';
+          : t.auth.registerFailed;
       setApiError(message);
     } finally {
       setSubmitting(false);
@@ -108,9 +110,9 @@ export const RegisterPage: React.FC = () => {
               <UserPlus className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-2xl font-extrabold text-forest-900">Join Agrimart</h1>
+              <h1 className="text-2xl font-extrabold text-forest-900">{t.auth.registerTitle}</h1>
               <p className="text-sm text-slate-600">
-                Create your verified Farmer or Buyer account
+                {t.auth.registerSubtitle}
               </p>
             </div>
           </div>
@@ -127,7 +129,7 @@ export const RegisterPage: React.FC = () => {
 
           <form onSubmit={handleSubmit} noValidate className="space-y-4">
             <div>
-              <span className="mb-1.5 block text-xs font-bold text-slate-700">Account Role</span>
+              <span className="mb-1.5 block text-xs font-bold text-slate-700">{t.auth.accountRole}</span>
               <div className="grid grid-cols-2 gap-3">
                 {(['farmer', 'buyer'] as const).map((opt) => (
                   <button
@@ -140,7 +142,7 @@ export const RegisterPage: React.FC = () => {
                         : 'border-slate-200 bg-white text-slate-700 hover:bg-forest-50'
                     }`}
                   >
-                    {opt}
+                    {opt === 'farmer' ? t.auth.roleFarmer : t.auth.roleBuyer}
                   </button>
                 ))}
               </div>
@@ -149,14 +151,14 @@ export const RegisterPage: React.FC = () => {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="reg-name" className="mb-1 block text-xs font-bold text-slate-700">
-                  Full Name *
+                  {t.auth.fullNameLabel}
                 </label>
                 <input
                   id="reg-name"
                   type="text"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  placeholder="e.g., Ramesh Patil"
+                  placeholder={t.auth.fullNamePlaceholder}
                   className="mm-input"
                 />
                 {errors.fullName && <p className="mt-1 text-xs text-red-600">{errors.fullName}</p>}
@@ -164,14 +166,14 @@ export const RegisterPage: React.FC = () => {
 
               <div>
                 <label htmlFor="reg-phone" className="mb-1 block text-xs font-bold text-slate-700">
-                  Mobile Number *
+                  {t.auth.mobileLabel}
                 </label>
                 <input
                   id="reg-phone"
                   type="tel"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder="10-digit mobile"
+                  placeholder={t.auth.mobilePlaceholder}
                   className="mm-input"
                 />
                 {errors.phone && <p className="mt-1 text-xs text-red-600">{errors.phone}</p>}
@@ -181,14 +183,14 @@ export const RegisterPage: React.FC = () => {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="reg-email" className="mb-1 block text-xs font-bold text-slate-700">
-                  Email (Optional)
+                  {t.auth.emailLabel}
                 </label>
                 <input
                   id="reg-email"
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@example.com"
+                  placeholder={t.auth.emailPlaceholder}
                   className="mm-input"
                 />
                 {errors.email && <p className="mt-1 text-xs text-red-600">{errors.email}</p>}
@@ -196,7 +198,7 @@ export const RegisterPage: React.FC = () => {
 
               <div>
                 <label htmlFor="reg-lang" className="mb-1 block text-xs font-bold text-slate-700">
-                  Preferred Language
+                  {t.auth.preferredLanguage}
                 </label>
                 <select
                   id="reg-lang"
@@ -214,7 +216,7 @@ export const RegisterPage: React.FC = () => {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div>
                 <label htmlFor="reg-state" className="mb-1 block text-xs font-bold text-slate-700">
-                  State *
+                  {t.auth.stateLabel}
                 </label>
                 <input
                   id="reg-state"
@@ -230,14 +232,14 @@ export const RegisterPage: React.FC = () => {
 
               <div>
                 <label htmlFor="reg-district" className="mb-1 block text-xs font-bold text-slate-700">
-                  District *
+                  {t.auth.districtLabel}
                 </label>
                 <input
                   id="reg-district"
                   type="text"
                   value={district}
                   onChange={(e) => setDistrict(e.target.value)}
-                  placeholder="e.g., Nashik"
+                  placeholder={t.auth.districtPlaceholder}
                   className="mm-input"
                 />
                 {errors.district && <p className="mt-1 text-xs text-red-600">{errors.district}</p>}
@@ -245,14 +247,14 @@ export const RegisterPage: React.FC = () => {
 
               <div>
                 <label htmlFor="reg-village" className="mb-1 block text-xs font-bold text-slate-700">
-                  Village / City
+                  {t.auth.villageLabel}
                 </label>
                 <input
                   id="reg-village"
                   type="text"
                   value={villageOrCity}
                   onChange={(e) => setVillageOrCity(e.target.value)}
-                  placeholder="e.g., Niphad"
+                  placeholder={t.auth.villagePlaceholder}
                   className="mm-input"
                 />
               </div>
@@ -265,14 +267,14 @@ export const RegisterPage: React.FC = () => {
                     htmlFor="reg-biz-name"
                     className="mb-1 block text-xs font-bold text-slate-700"
                   >
-                    Business Name (Optional)
+                    {t.auth.businessNameLabel}
                   </label>
                   <input
                     id="reg-biz-name"
                     type="text"
                     value={businessName}
                     onChange={(e) => setBusinessName(e.target.value)}
-                    placeholder="e.g., Sahyadri Agro Traders"
+                    placeholder={t.auth.businessNamePlaceholder}
                     className="mm-input"
                   />
                   {errors.businessName && (
@@ -285,7 +287,7 @@ export const RegisterPage: React.FC = () => {
                     htmlFor="reg-biz-type"
                     className="mb-1 block text-xs font-bold text-slate-700"
                   >
-                    Business Type
+                    {t.auth.businessTypeLabel}
                   </label>
                   <select
                     id="reg-biz-type"
@@ -293,12 +295,12 @@ export const RegisterPage: React.FC = () => {
                     onChange={(e) => setBusinessType(e.target.value as BuyerBusinessType)}
                     className="mm-input"
                   >
-                    <option value="wholesaler">Wholesaler</option>
-                    <option value="retailer">Retailer</option>
-                    <option value="processor">Processor</option>
-                    <option value="exporter">Exporter</option>
-                    <option value="mandi_trader">Mandi Trader</option>
-                    <option value="fpo_buyer">FPO Buyer</option>
+                    <option value="wholesaler">{t.auth.businessTypeWholesaler}</option>
+                    <option value="retailer">{t.auth.businessTypeRetailer}</option>
+                    <option value="processor">{t.auth.businessTypeProcessor}</option>
+                    <option value="exporter">{t.auth.businessTypeExporter}</option>
+                    <option value="mandi_trader">{t.auth.businessTypeMandiTrader}</option>
+                    <option value="fpo_buyer">{t.auth.businessTypeFpoBuyer}</option>
                   </select>
                 </div>
               </div>
@@ -306,7 +308,7 @@ export const RegisterPage: React.FC = () => {
 
             <div>
               <label htmlFor="reg-password" className="mb-1 block text-xs font-bold text-slate-700">
-                Password *
+                {t.auth.passwordLabel}
               </label>
               <input
                 id="reg-password"
@@ -314,7 +316,7 @@ export const RegisterPage: React.FC = () => {
                 autoComplete="new-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimum 8 characters"
+                placeholder={t.auth.passwordPlaceholderMin}
                 className="mm-input"
               />
               {errors.password && <p className="mt-1 text-xs text-red-600">{errors.password}</p>}
@@ -324,18 +326,18 @@ export const RegisterPage: React.FC = () => {
               {submitting ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Creating Account...</span>
+                  <span>{t.auth.creatingAccount}</span>
                 </>
               ) : (
-                <span>Create Account</span>
+                <span>{t.auth.createAccountBtn}</span>
               )}
             </button>
           </form>
 
           <p className="mt-5 text-center text-sm text-slate-600">
-            Already registered?{' '}
+            {t.auth.alreadyRegistered}{' '}
             <Link to={ROUTES.PUBLIC.LOGIN} className="font-bold text-forest hover:underline">
-              Sign in here
+              {t.auth.signInHere}
             </Link>
           </p>
         </div>

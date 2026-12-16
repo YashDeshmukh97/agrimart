@@ -1,28 +1,51 @@
 import React, { useState } from 'react';
 import { Sprout } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
+import { resolveCropImage } from '../../utils/cropImages';
 
 interface CropImageProps {
   src?: string | null;
   alt: string;
+  cropName?: string | null;
   category?: string;
   className?: string;
+  showAttributionBadge?: boolean;
 }
 
 /**
- * Render a crop image from PostgreSQL image_urls with a graceful fallback placeholder
- * when no URL exists or image loading fails.
+ * Render a farmer-provided crop image when available, or fall back to a
+ * local illustrative crop SVG with an explicit "Illustrative Demo Image" label.
  */
 export const CropImage: React.FC<CropImageProps> = ({
   src,
   alt,
+  cropName,
   category,
   className = 'h-44 w-full',
+  showAttributionBadge = true,
 }) => {
   const { t } = useLanguage();
-  const [failed, setFailed] = useState(false);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const [localFailed, setLocalFailed] = useState(false);
 
-  if (!src || failed) {
+  const trimmedSrc = src?.trim() || '';
+  const useFarmerImage = Boolean(trimmedSrc) && failedSrc !== trimmedSrc;
+
+  if (useFarmerImage) {
+    return (
+      <img
+        src={trimmedSrc}
+        alt={alt}
+        loading="lazy"
+        onError={() => setFailedSrc(trimmedSrc)}
+        className={`block object-cover ${className}`}
+      />
+    );
+  }
+
+  const resolved = resolveCropImage(cropName, category);
+
+  if (localFailed) {
     return (
       <div
         className={`flex flex-col items-center justify-center bg-gradient-to-br from-forest-50 via-offwhite to-gold-50 text-forest-700 ${className}`}
@@ -36,12 +59,21 @@ export const CropImage: React.FC<CropImageProps> = ({
   }
 
   return (
-    <img
-      src={src}
-      alt={alt}
-      loading="lazy"
-      onError={() => setFailed(true)}
-      className={`object-cover ${className}`}
-    />
+    <div className={`relative overflow-hidden bg-offwhite ${className}`}>
+      <img
+        src={resolved.src}
+        alt={alt}
+        loading="lazy"
+        onError={() => setLocalFailed(true)}
+        className="block h-full w-full object-cover"
+      />
+      {showAttributionBadge && (
+        <span
+          className="pointer-events-none absolute bottom-2.5 right-2.5 max-w-[65%] truncate rounded-md border border-forest-200/80 bg-white/90 px-2 py-0.5 text-[10px] font-semibold text-forest-900 shadow-sm backdrop-blur-[2px]"
+        >
+          {t.marketplace.illustrativeDemoImage}
+        </span>
+      )}
+    </div>
   );
 };

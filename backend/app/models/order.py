@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from app.models.crop import CropListing
     from app.models.logistics import Delivery
     from app.models.payment import Payment, PaymentRefund
-    from app.models.pool import GroupPool
+    from app.models.pool import GroupOrderAllocation, GroupPool
     from app.models.user import User
 
 
@@ -126,6 +126,9 @@ class Order(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     payments: Mapped[list["Payment"]] = relationship(back_populates="order")
     refunds: Mapped[list["PaymentRefund"]] = relationship(back_populates="order")
     deliveries: Mapped[list["Delivery"]] = relationship(back_populates="order")
+    allocations: Mapped[list["GroupOrderAllocation"]] = relationship(
+        back_populates="order", cascade="all, delete-orphan"
+    )
 
 
 class OrderHistory(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):

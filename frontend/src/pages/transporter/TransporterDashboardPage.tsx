@@ -16,8 +16,8 @@ import {
 } from '../../api/logistics';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
 import { PageHeader } from '../../components/ui/PageHeader';
+import { DashboardSkeleton } from '../../components/ui/Skeleton';
 import { StatCard } from '../../components/ui/StatCard';
 import { useLanguage } from '../../context/LanguageContext';
 import { useToast } from '../../context/ToastContext';
@@ -25,7 +25,7 @@ import { getTransporterDeliveryDetailPath, ROUTES } from '../../routes/routeConf
 import { formatStatusLabel, getStatusBadgeStyle } from '../../utils/formatters';
 
 export const TransporterDashboardPage: React.FC = () => {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { showToast } = useToast();
 
   const [items, setItems] = useState<DeliverySummary[]>([]);
@@ -44,7 +44,7 @@ export const TransporterDashboardPage: React.FC = () => {
         setAvailability(firstTp.availability_status);
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to load transporter workspace.');
+      setError(err instanceof ApiError ? err.message : t.transporter.loadError);
     } finally {
       setLoading(false);
     }
@@ -60,8 +60,8 @@ export const TransporterDashboardPage: React.FC = () => {
       await updateTransporterAvailability(next);
       showToast({
         type: 'success',
-        title: 'Availability Updated',
-        description: formatStatusLabel(next),
+        title: t.transporter.availabilityLabel,
+        description: formatStatusLabel(next, language),
       });
     } catch (err) {
       showToast({
@@ -82,6 +82,7 @@ export const TransporterDashboardPage: React.FC = () => {
   ).length;
   const completedCount = items.filter((d) => d.status === 'completed').length;
   const failedCount = items.filter((d) => d.status === 'failed').length;
+  const completionPct = items.length > 0 ? Math.round((completedCount / items.length) * 100) : 0;
 
   return (
     <DashboardLayout role="transporter">
@@ -95,9 +96,9 @@ export const TransporterDashboardPage: React.FC = () => {
               onChange={(e) => void handleAvailability(e.target.value as TransporterAvailability)}
               className="mm-input py-1.5"
             >
-              <option value="available">Available</option>
-              <option value="busy">Busy</option>
-              <option value="offline">Offline</option>
+              <option value="available">{formatStatusLabel('available', language)}</option>
+              <option value="busy">{formatStatusLabel('busy', language)}</option>
+              <option value="offline">{formatStatusLabel('offline', language)}</option>
             </select>
             <Link to={ROUTES.TRANSPORTER.DELIVERIES} className="mm-btn-primary text-xs">
               <Truck className="h-4 w-4" />
@@ -108,7 +109,7 @@ export const TransporterDashboardPage: React.FC = () => {
       />
 
       {loading ? (
-        <LoadingSpinner label={t.common.loadingData} />
+        <DashboardSkeleton />
       ) : error ? (
         <div className="mm-card flex flex-col items-center justify-center p-8 text-center">
           <AlertCircle className="h-8 w-8 text-red-600" />
@@ -122,34 +123,76 @@ export const TransporterDashboardPage: React.FC = () => {
         <div className="space-y-6">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard
-              label="Pending Acknowledgement"
+              label={t.transporter.assignedDeliveries}
               value={pendingAckCount}
               icon={<Clock className="h-5 w-5" />}
               accent="gold"
               isDemo={false}
             />
             <StatCard
-              label="Active Deliveries"
+              label={t.transporter.activeInTransit}
               value={activeCount}
               icon={<Truck className="h-5 w-5" />}
               accent="forest"
               isDemo={false}
             />
             <StatCard
-              label="Completed Deliveries"
+              label={t.transporter.completedDeliveries}
               value={completedCount}
               icon={<CheckCircle2 className="h-5 w-5" />}
               accent="leaf"
               isDemo={false}
             />
             <StatCard
-              label="Failed Attempts"
-              value={failedCount}
-              icon={<AlertCircle className="h-5 w-5" />}
+              label={t.transporter.completionRate}
+              value={`${completionPct}%`}
+              icon={<CheckCircle2 className="h-5 w-5" />}
               accent="gold"
               isDemo={false}
             />
           </div>
+
+          {items.length > 0 && (
+            <div className="mm-card mm-animate-fade-up p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-forest-900">
+                    {t.phaseC.transporterProgressTitle}
+                  </h2>
+                  <p className="text-xs text-slate-500">{t.phaseC.transporterProgressDesc}</p>
+                </div>
+                <span className="rounded-full bg-forest-50 px-3 py-1 text-xs font-bold text-forest">
+                  {Math.round((completedCount / Math.max(1, items.length)) * 100)}% Completed
+                </span>
+              </div>
+              <div className="mt-3 flex h-3 w-full overflow-hidden rounded-full bg-slate-100">
+                {pendingAckCount > 0 && (
+                  <div
+                    className="h-full bg-gold transition-all duration-500"
+                    style={{ width: `${(pendingAckCount / items.length) * 100}%` }}
+                  />
+                )}
+                {activeCount > pendingAckCount && (
+                  <div
+                    className="h-full bg-forest transition-all duration-500"
+                    style={{ width: `${((activeCount - pendingAckCount) / items.length) * 100}%` }}
+                  />
+                )}
+                {completedCount > 0 && (
+                  <div
+                    className="h-full bg-leaf transition-all duration-500"
+                    style={{ width: `${(completedCount / items.length) * 100}%` }}
+                  />
+                )}
+                {failedCount > 0 && (
+                  <div
+                    className="h-full bg-red-500 transition-all duration-500"
+                    style={{ width: `${(failedCount / items.length) * 100}%` }}
+                  />
+                )}
+              </div>
+            </div>
+          )}
 
           <div className="mm-card p-5">
             <div className="mb-4 flex items-center justify-between">
@@ -157,7 +200,7 @@ export const TransporterDashboardPage: React.FC = () => {
                 {t.logistics.transporterTitle}
               </h2>
               <Link to={ROUTES.TRANSPORTER.DELIVERIES} className="text-xs font-bold text-forest hover:underline">
-                View All →
+                {t.transporter.viewAllDeliveries} →
               </Link>
             </div>
 
@@ -168,10 +211,19 @@ export const TransporterDashboardPage: React.FC = () => {
               />
             ) : (
               <div className="space-y-3">
-                {items.slice(0, 6).map((d) => (
+                {items.slice(0, 6).map((d) => {
+                  const needsAck =
+                    ['assigned', 'pickup_scheduled', 'ready_for_pickup'].includes(d.status) &&
+                    !d.transporter_acknowledged_at;
+                  const canAdvance =
+                    ['assigned', 'pickup_scheduled', 'ready_for_pickup', 'picked_up', 'in_transit'].includes(
+                      d.status
+                    ) && !needsAck;
+
+                  return (
                   <div
                     key={d.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 bg-offwhite/70 p-3.5 text-xs"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 bg-offwhite/70 p-3.5 text-xs transition hover:border-forest-200 hover:bg-forest-50/40"
                   >
                     <div>
                       <p className="font-bold text-forest">
@@ -185,11 +237,21 @@ export const TransporterDashboardPage: React.FC = () => {
                         {d.delivery_address_snapshot?.district ?? d.pickup_address_snapshot.district}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {needsAck && (
+                        <span className="rounded-full bg-gold-100 px-2.5 py-0.5 font-bold text-gold-900">
+                          {t.phaseC.transporterNextStepAck}
+                        </span>
+                      )}
+                      {canAdvance && (
+                        <span className="rounded-full bg-forest-50 px-2.5 py-0.5 font-bold text-forest">
+                          {t.phaseC.transporterNextStepMove}
+                        </span>
+                      )}
                       <span
                         className={`inline-flex rounded-full border px-2.5 py-0.5 font-bold ${getStatusBadgeStyle(d.status)}`}
                       >
-                        {formatStatusLabel(d.status)}
+                        {formatStatusLabel(d.status, language)}
                       </span>
                       <Link
                         to={getTransporterDeliveryDetailPath(d.id)}
@@ -199,7 +261,8 @@ export const TransporterDashboardPage: React.FC = () => {
                       </Link>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

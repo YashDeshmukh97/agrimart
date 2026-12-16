@@ -3,13 +3,7 @@ from fastapi import APIRouter, status
 from app.core.exceptions import AppException
 from app.schemas.common import ErrorResponse
 
-MODULE_ROUTER_SPECS: list[tuple[str, str, int]] = [
-    ("/pools", "Group Selling", 6),
-    ("/mandis", "Mandi Directory", 8),
-    ("/mandi-prices", "Mandi Price Intelligence", 8),
-    ("/price-alerts", "Price Alerts", 8),
-    ("/ai", "Kisan Sahayak AI", 9),
-]
+MODULE_ROUTER_SPECS: list[tuple[str, str, int]] = []
 
 
 def build_module_foundation_routers() -> list[APIRouter]:

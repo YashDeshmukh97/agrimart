@@ -181,8 +181,6 @@ def test_postgresql_concurrent_refresh_rotation_and_replay_revocation():
     finally:
         engine.dispose()
         _drop_isolated_postgres_db()
-
-
 def test_postgresql_concurrent_crop_archive_delete_and_dashboard_sql():
     """Verify PostgreSQL row-level locking on crop_listings and SQL dashboard aggregations."""
     if not _create_isolated_postgres_db():
@@ -442,8 +440,6 @@ def test_postgresql_concurrent_crop_archive_delete_and_dashboard_sql():
     finally:
         engine.dispose()
         _drop_isolated_postgres_db()
-
-
 def test_postgresql_phase6_bidding_concurrency():
     """Verify PostgreSQL parent-first row locking (crop_listings -> bids) across all 7 concurrency races."""
     if not _create_isolated_postgres_db():
@@ -769,8 +765,6 @@ def test_postgresql_phase6_bidding_concurrency():
     finally:
         engine.dispose()
         _drop_isolated_postgres_db()
-
-
 def test_postgresql_phase7_order_concurrency():
     """Verify PostgreSQL parent-first locking, sequence numbers, and inventory invariants across all 7 races."""
     if not _create_isolated_postgres_db():
@@ -1090,8 +1084,6 @@ def test_postgresql_phase7_order_concurrency():
     finally:
         engine.dispose()
         _drop_isolated_postgres_db()
-
-
 def test_postgresql_phase8_payment_concurrency():
     """Verify PostgreSQL 16 locking, partial unique primary capture, webhooks, and refund races."""
     import hashlib
@@ -1513,8 +1505,6 @@ def test_postgresql_phase8_payment_concurrency():
     finally:
         engine.dispose()
         _drop_isolated_postgres_db()
-
-
 def test_postgresql_phase9_logistics_concurrency():
     """Verify PostgreSQL 16 locking across delivery creation, assignment, pickup, receipt, and cancellation races."""
     from app.core.security import hash_password
@@ -1880,8 +1870,6 @@ def test_postgresql_phase9_logistics_concurrency():
     finally:
         engine.dispose()
         _drop_isolated_postgres_db()
-
-
 def test_postgresql_phase10_admin_concurrency():
     """Verify PostgreSQL 16 row locking for Phase 10 last-admin guard, crop moderation vs bidding, and audit logs."""
     from app.core.security import hash_password
@@ -2077,6 +2065,869 @@ def test_postgresql_phase10_admin_concurrency():
     finally:
         engine.dispose()
         _drop_isolated_postgres_db()
+def test_postgresql_phase_d1_mandi_concurrency_and_moderation():
+    """Verify PostgreSQL 16 Phase D1 migration roundtrip, barrier CSV concurrency, and moderation filter."""
+    from app.core.security import hash_password
+    from app.models.mandi import MandiPrice
+    from app.services import mandi_service
+
+    if not _create_isolated_postgres_db():
+        pytest.skip("PostgreSQL not reachable on localhost:5432")
+
+    engine = create_engine(PG_TEST_DB_URL, pool_pre_ping=True, future=True)
+    try:
+        alembic_ini = Path(__file__).resolve().parents[1] / "alembic.ini"
+        cfg = Config(str(alembic_ini))
+        cfg.set_main_option("sqlalchemy.url", PG_TEST_DB_URL)
+        command.upgrade(cfg, "head")
+        command.downgrade(cfg, "20261204_0007")
+        command.upgrade(cfg, "head")
+
+        SessionFactory = sessionmaker(
+            bind=engine,
+            autocommit=False,
+            autoflush=False,
+            expire_on_commit=False,
+        )
+
+        with SessionFactory() as db:
+            adm = User(
+                full_name="PG D1 Admin",
+                phone="9862000001",
+                email="pgd1admin@agrimart.in",
+                password_hash=hash_password("StrongAdmin@123"),
+                role="admin",
+                state="Maharashtra",
+                district="Solapur",
+                verification_status="verified",
+                is_active=True,
+            )
+            db.add(adm)
+            db.flush()
+            adm_id = adm.id
+
+            f_res = register_user(
+                db,
+                RegisterRequest(
+                    full_name="PG D1 Farmer",
+                    phone="9862000002",
+                    password="StrongPassword@123",
+                    role="farmer",
+                    state="Maharashtra",
+                    district="Solapur",
+                ),
+            )
+            farmer_id = f_res.user.id
+
+            today = date.today()
+            c_clear = CropListing(
+                farmer_id=farmer_id,
+                crop_name="Soybean",
+                category="Oilseeds",
+                variety="Yellow",
+                initial_quantity=Decimal("40.000"),
+                quantity=Decimal("40.000"),
+                unit="quintal",
+                min_price_per_unit=Decimal("4100.00"),
+                quality_grade="A",
+                harvest_date=today,
+                state="Maharashtra",
+                district="Solapur",
+                status="active",
+                moderation_status="clear",
+            )
+            c_flagged = CropListing(
+                farmer_id=farmer_id,
+                crop_name="Soybean",
+                category="Oilseeds",
+                variety="Yellow",
+                initial_quantity=Decimal("20.000"),
+                quantity=Decimal("20.000"),
+                unit="quintal",
+                min_price_per_unit=Decimal("3900.00"),
+                quality_grade="B",
+                harvest_date=today,
+                state="Maharashtra",
+                district="Solapur",
+                status="active",
+                moderation_status="flagged",
+            )
+            db.add_all([c_clear, c_flagged])
+            db.commit()
+            clear_id, flagged_id = c_clear.id, c_flagged.id
+
+        csv_bytes = (
+            "mandi_name,state,district,crop_name,category,variety,unit,min_price,modal_price,max_price,recorded_date,market_code,source_reference\n"
+            f"Solapur APMC,Maharashtra,Solapur,Soybean,Oilseeds,Yellow,quintal,4200,4450,4650,{date.today().isoformat()},MH-SOL-PG16,pg16-concurrent-test\n"
+        ).encode("utf-8")
+
+        barrier = threading.Barrier(3)
+
+        def _concurrent_import() -> tuple[int, int]:
+            with SessionFactory() as wdb:
+                admin_user = wdb.get(User, adm_id)
+                barrier.wait(timeout=10)
+                res = mandi_service.import_mandi_prices_csv(
+                    wdb,
+                    admin=admin_user,
+                    raw_bytes=csv_bytes,
+                    dry_run=False,
+                    confirmed_verified=True,
+                )
+                return res.inserted_count, res.skipped_duplicate_count
+
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            futs = [pool.submit(_concurrent_import) for _ in range(3)]
+            results = [f.result() for f in futs]
+
+        assert sorted(results) == [(0, 1), (0, 1), (1, 0)], results
+
+        with SessionFactory() as db:
+            assert len(db.scalars(select(MandiPrice)).all()) == 1
+            mkt = list_marketplace_crops(db)
+            assert mkt.total == 1 and mkt.items[0].id == clear_id
+            detail = get_marketplace_crop_detail(db, clear_id)
+            assert detail.mandi_benchmark is not None
+            assert detail.mandi_benchmark.freshness_status == "FRESH"
+            assert detail.mandi_benchmark.mandi_name == "Solapur APMC"
+            with pytest.raises(AppException):
+                get_marketplace_crop_detail(db, flagged_id)
+    finally:
+        engine.dispose()
+        _drop_isolated_postgres_db()
+
+
+def _future_pool_deadline(days: int = 7) -> datetime:
+    return datetime.now(timezone.utc) + timedelta(days=days)
+
+
+def _setup_pg_pool_test_engine(*, verify_downgrade: bool = False):
+    engine = create_engine(PG_TEST_DB_URL, pool_pre_ping=True, future=True)
+    alembic_ini = Path(__file__).resolve().parents[1] / "alembic.ini"
+    cfg = Config(str(alembic_ini))
+    cfg.set_main_option("sqlalchemy.url", PG_TEST_DB_URL)
+    command.upgrade(cfg, "head")
+    if verify_downgrade:
+        command.downgrade(cfg, "20261209_0008")
+        command.upgrade(cfg, "head")
+    SessionFactory = sessionmaker(
+        bind=engine,
+        autocommit=False,
+        autoflush=False,
+        expire_on_commit=False,
+    )
+    return engine, SessionFactory
+
+
+def test_pg16_group_pool_concurrent_join_capacity_race():
+    if not _create_isolated_postgres_db():
+        pytest.skip("PostgreSQL 16 test instance is not reachable.")
+    engine, SessionFactory = _setup_pg_pool_test_engine(verify_downgrade=True)
+    try:
+        from app.models.pool import GroupOrderAllocation
+        from app.schemas.pool import PoolCreateRequest, PoolJoinRequest
+        from app.services import pool_service
+
+        with SessionFactory() as db:
+            f1 = register_user(db, RegisterRequest(full_name="PG Pool Creator", phone="9873000001", password="StrongPassword@123", role="farmer", state="Maharashtra", district="Nashik")).user
+            f2 = register_user(db, RegisterRequest(full_name="PG Joiner One", phone="9873000002", password="StrongPassword@123", role="farmer", state="Maharashtra", district="Pune")).user
+            f3 = register_user(db, RegisterRequest(full_name="PG Joiner Two", phone="9873000003", password="StrongPassword@123", role="farmer", state="Maharashtra", district="Satara")).user
+
+            u1, u2, u3 = db.get(User, f1.id), db.get(User, f2.id), db.get(User, f3.id)
+            assert u1 and u2 and u3
+            c1 = create_crop_listing(db, farmer=u1, payload=CropCreateRequest(crop_name="Onion", category="Vegetables", variety="Red", quantity=Decimal("40.000"), unit="quintal", min_price_per_unit=Decimal("2000.00"), quality_grade="A", harvest_date=date.today(), state="Maharashtra", district="Nashik", status="active"))
+            c2 = create_crop_listing(db, farmer=u2, payload=CropCreateRequest(crop_name="Onion", category="Vegetables", variety="Red", quantity=Decimal("45.000"), unit="quintal", min_price_per_unit=Decimal("2000.00"), quality_grade="A", harvest_date=date.today(), state="Maharashtra", district="Pune", status="active"))
+            c3 = create_crop_listing(db, farmer=u3, payload=CropCreateRequest(crop_name="Onion", category="Vegetables", variety="Red", quantity=Decimal("45.000"), unit="quintal", min_price_per_unit=Decimal("2000.00"), quality_grade="A", harvest_date=date.today(), state="Maharashtra", district="Satara", status="active"))
+
+            pool = pool_service.create_pool(
+                db,
+                creator=u1,
+                payload=PoolCreateRequest(
+                    title="PG16 Capacity Race Pool",
+                    crop_name="Onion",
+                    variety="Red",
+                    quality_grade="A",
+                    target_quantity=Decimal("100.000"),
+                    unit="quintal",
+                    target_price_per_unit=Decimal("2100.00"),
+                    state="Maharashtra",
+                    district="Nashik",
+                    deadline_at=_future_pool_deadline(),
+                    initial_status="open",
+                    initial_listing_id=c1.id,
+                    initial_contribution_quantity=Decimal("40.000"),
+                ),
+            )
+            pool_id = pool.id
+            u2_id, u3_id = u2.id, u3.id
+            c2_id, c3_id = c2.id, c3.id
+
+        barrier = threading.Barrier(2)
+
+        def _join(uid, lid):
+            with SessionFactory() as wdb:
+                farmer_u = wdb.get(User, uid)
+                barrier.wait(timeout=10)
+                try:
+                    pool_service.join_pool(
+                        wdb,
+                        pool_id=pool_id,
+                        farmer=farmer_u,
+                        payload=PoolJoinRequest(listing_id=lid, contributed_quantity=Decimal("45.000")),
+                    )
+                    return ("ok", uid)
+                except AppException as exc:
+                    wdb.rollback()
+                    return ("err", exc.code, uid)
+
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            results = list(ex.map(lambda args: _join(*args), [(u2_id, c2_id), (u3_id, c3_id)]))
+
+        oks = [r for r in results if r[0] == "ok"]
+        errs = [r for r in results if r[0] == "err"]
+        assert len(oks) == 1 and len(errs) == 1
+        assert errs[0][1] == "POOL_CAPACITY_EXCEEDED"
+
+        winner_cid = c2_id if oks[0][1] == u2_id else c3_id
+        loser_cid = c3_id if winner_cid == c2_id else c2_id
+        with SessionFactory() as db:
+            p = db.get(GroupPool, pool_id)
+            assert p is not None and p.current_quantity == Decimal("85.000")
+            wc = db.get(CropListing, winner_cid)
+            lc = db.get(CropListing, loser_cid)
+            assert wc is not None and wc.quantity == Decimal("0.000") and wc.status == "in_pool"
+            assert lc is not None and lc.quantity == Decimal("45.000") and lc.status == "active"
+    finally:
+        engine.dispose()
+        _drop_isolated_postgres_db()
+
+
+def test_pg16_group_pool_concurrent_withdraw_vs_lock_race():
+    if not _create_isolated_postgres_db():
+        pytest.skip("PostgreSQL 16 test instance is not reachable.")
+    engine, SessionFactory = _setup_pg_pool_test_engine()
+    try:
+        from app.schemas.pool import PoolCreateRequest, PoolJoinRequest
+        from app.services import pool_service
+
+        with SessionFactory() as db:
+            f1 = register_user(db, RegisterRequest(full_name="PG Lock Creator", phone="9874000001", password="StrongPassword@123", role="farmer", state="Maharashtra", district="Nashik")).user
+            f2 = register_user(db, RegisterRequest(full_name="PG Withdraw Farmer", phone="9874000002", password="StrongPassword@123", role="farmer", state="Maharashtra", district="Pune")).user
+            u1, u2 = db.get(User, f1.id), db.get(User, f2.id)
+            assert u1 and u2
+            c1 = create_crop_listing(db, farmer=u1, payload=CropCreateRequest(crop_name="Tomato", category="Vegetables", quantity=Decimal("40.000"), unit="quintal", min_price_per_unit=Decimal("1500.00"), quality_grade="A", harvest_date=date.today(), state="Maharashtra", district="Nashik", status="active"))
+            c2 = create_crop_listing(db, farmer=u2, payload=CropCreateRequest(crop_name="Tomato", category="Vegetables", quantity=Decimal("30.000"), unit="quintal", min_price_per_unit=Decimal("1500.00"), quality_grade="A", harvest_date=date.today(), state="Maharashtra", district="Pune", status="active"))
+            pool = pool_service.create_pool(
+                db,
+                creator=u1,
+                payload=PoolCreateRequest(
+                    title="PG16 Lock vs Withdraw Pool",
+                    crop_name="Tomato",
+                    quality_grade="A",
+                    target_quantity=Decimal("100.000"),
+                    unit="quintal",
+                    target_price_per_unit=Decimal("1600.00"),
+                    state="Maharashtra",
+                    district="Nashik",
+                    deadline_at=_future_pool_deadline(),
+                    initial_status="open",
+                    initial_listing_id=c1.id,
+                    initial_contribution_quantity=Decimal("40.000"),
+                ),
+            )
+            pool_service.join_pool(db, pool_id=pool.id, farmer=u2, payload=PoolJoinRequest(listing_id=c2.id, contributed_quantity=Decimal("30.000")))
+            pool_id, u1_id, u2_id, c2_id = pool.id, u1.id, u2.id, c2.id
+
+        barrier = threading.Barrier(2)
+
+        def _do_lock():
+            with SessionFactory() as wdb:
+                u = wdb.get(User, u1_id)
+                barrier.wait(timeout=10)
+                pool_service.lock_pool(wdb, pool_id=pool_id, actor=u)
+                return "locked"
+
+        def _do_withdraw():
+            with SessionFactory() as wdb:
+                u = wdb.get(User, u2_id)
+                barrier.wait(timeout=10)
+                try:
+                    pool_service.withdraw_from_pool(wdb, pool_id=pool_id, farmer=u)
+                    return "withdrawn"
+                except AppException as exc:
+                    wdb.rollback()
+                    return exc.code
+
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            f_lock = ex.submit(_do_lock)
+            f_wdr = ex.submit(_do_withdraw)
+            lock_res = f_lock.result()
+            wdr_res = f_wdr.result()
+
+        assert lock_res == "locked"
+        assert wdr_res in ("withdrawn", "POOL_LOCKED_FOR_WITHDRAWAL")
+
+        with SessionFactory() as db:
+            p = db.get(GroupPool, pool_id)
+            c2_row = db.get(CropListing, c2_id)
+            assert p is not None and p.status == "locked" and c2_row is not None
+            if wdr_res == "withdrawn":
+                assert p.current_quantity == Decimal("40.000")
+                assert c2_row.quantity == Decimal("30.000") and c2_row.status == "active"
+            else:
+                assert p.current_quantity == Decimal("70.000")
+                assert c2_row.quantity == Decimal("0.000") and c2_row.status == "in_pool"
+    finally:
+        engine.dispose()
+        _drop_isolated_postgres_db()
+
+
+def test_pg16_group_pool_concurrent_bid_acceptance_exclusivity():
+    if not _create_isolated_postgres_db():
+        pytest.skip("PostgreSQL 16 test instance is not reachable.")
+    engine, SessionFactory = _setup_pg_pool_test_engine()
+    try:
+        from app.models.pool import GroupOrderAllocation
+        from app.schemas.pool import PoolCreateRequest, PoolJoinRequest, PoolPlaceBidRequest
+        from app.services import pool_service
+
+        with SessionFactory() as db:
+            f1 = register_user(db, RegisterRequest(full_name="PG Bid Creator", phone="9875000001", password="StrongPassword@123", role="farmer", state="Maharashtra", district="Nashik")).user
+            f2 = register_user(db, RegisterRequest(full_name="PG Co-Farmer", phone="9875000002", password="StrongPassword@123", role="farmer", state="Maharashtra", district="Pune")).user
+            b1 = register_user(db, RegisterRequest(full_name="PG Buyer A", phone="9875000003", password="StrongPassword@123", role="buyer", state="Maharashtra", district="Mumbai")).user
+            b2 = register_user(db, RegisterRequest(full_name="PG Buyer B", phone="9875000004", password="StrongPassword@123", role="buyer", state="Maharashtra", district="Thane")).user
+
+            u1, u2, ub1, ub2 = db.get(User, f1.id), db.get(User, f2.id), db.get(User, b1.id), db.get(User, b2.id)
+            assert u1 and u2 and ub1 and ub2
+            c1 = create_crop_listing(db, farmer=u1, payload=CropCreateRequest(crop_name="Onion", category="Vegetables", quantity=Decimal("40.000"), unit="quintal", min_price_per_unit=Decimal("2000.00"), quality_grade="A", harvest_date=date.today(), state="Maharashtra", district="Nashik", status="active"))
+            c2 = create_crop_listing(db, farmer=u2, payload=CropCreateRequest(crop_name="Onion", category="Vegetables", quantity=Decimal("60.000"), unit="quintal", min_price_per_unit=Decimal("2000.00"), quality_grade="A", harvest_date=date.today(), state="Maharashtra", district="Pune", status="active"))
+            pool = pool_service.create_pool(
+                db,
+                creator=u1,
+                payload=PoolCreateRequest(
+                    title="PG16 Bid Exclusivity Pool",
+                    crop_name="Onion",
+                    quality_grade="A",
+                    target_quantity=Decimal("100.000"),
+                    unit="quintal",
+                    target_price_per_unit=Decimal("2100.00"),
+                    state="Maharashtra",
+                    district="Nashik",
+                    deadline_at=_future_pool_deadline(),
+                    initial_status="open",
+                    initial_listing_id=c1.id,
+                    initial_contribution_quantity=Decimal("40.000"),
+                ),
+            )
+            pool_service.join_pool(db, pool_id=pool.id, farmer=u2, payload=PoolJoinRequest(listing_id=c2.id, contributed_quantity=Decimal("60.000")))
+            pool_service.open_pool_bidding(db, pool_id=pool.id, actor=u1)
+            d1 = pool_service.place_pool_bid(db, pool_id=pool.id, buyer=ub1, payload=PoolPlaceBidRequest(offered_price_per_unit=Decimal("2250.00"), quantity_requested=Decimal("100.000")))
+            d2 = pool_service.place_pool_bid(db, pool_id=pool.id, buyer=ub2, payload=PoolPlaceBidRequest(offered_price_per_unit=Decimal("2350.00"), quantity_requested=Decimal("100.000")))
+            bid_ids = [d1.bids[0].id, d2.bids[0].id]
+            assert len(bid_ids) == 2 and bid_ids[0] != bid_ids[1]
+            pool_id, u1_id = pool.id, u1.id
+
+        barrier = threading.Barrier(2)
+
+        def _accept(target_bid_id):
+            with SessionFactory() as wdb:
+                u = wdb.get(User, u1_id)
+                barrier.wait(timeout=10)
+                try:
+                    pool_service.accept_pool_bid(wdb, pool_id=pool_id, bid_id=target_bid_id, actor=u)
+                    return ("ok", target_bid_id)
+                except AppException as exc:
+                    wdb.rollback()
+                    return ("err", exc.code)
+
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            results = list(ex.map(_accept, bid_ids))
+
+        oks = [r for r in results if r[0] == "ok"]
+        errs = [r for r in results if r[0] == "err"]
+        assert len(oks) == 1 and len(errs) == 1
+
+        with SessionFactory() as db:
+            orders = db.scalars(select(Order).where(Order.pool_id == pool_id)).all()
+            allocs = db.scalars(select(GroupOrderAllocation).where(GroupOrderAllocation.pool_id == pool_id)).all()
+            p = db.get(GroupPool, pool_id)
+            assert len(orders) == 1
+            assert len(allocs) == 2
+            assert p is not None and p.allocated_quantity == Decimal("100.000") and p.status == "order_created"
+            assert sum((a.allocated_quantity for a in allocs), Decimal("0.000")) == orders[0].quantity
+            assert sum((a.allocated_amount for a in allocs), Decimal("0.00")) == orders[0].total_amount
+    finally:
+        engine.dispose()
+        _drop_isolated_postgres_db()
+
+
+AGRIMART_CONCURRENCY_DB_NAME = "agrimart_concurrency_test"
+AGRIMART_CONCURRENCY_DB_URL = (
+    f"postgresql+psycopg://mandimitra:mandimitra_dev_only@localhost:5432/{AGRIMART_CONCURRENCY_DB_NAME}"
+)
+
+
+def _create_agrimart_concurrency_db() -> bool:
+    assert AGRIMART_CONCURRENCY_DB_NAME not in ("mandimitra", "agrimart_presentation_demo")
+    admin_engine = create_engine(PG_ADMIN_URL, isolation_level="AUTOCOMMIT", future=True)
+    try:
+        with admin_engine.connect() as conn:
+            conn.execute(
+                text(
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                    f"WHERE datname = '{AGRIMART_CONCURRENCY_DB_NAME}' AND pid <> pg_backend_pid()"
+                )
+            )
+            conn.execute(text(f"DROP DATABASE IF EXISTS {AGRIMART_CONCURRENCY_DB_NAME}"))
+            conn.execute(text(f"CREATE DATABASE {AGRIMART_CONCURRENCY_DB_NAME}"))
+        return True
+    except OperationalError:
+        return False
+    finally:
+        admin_engine.dispose()
+
+
+def _drop_agrimart_concurrency_db() -> None:
+    admin_engine = create_engine(PG_ADMIN_URL, isolation_level="AUTOCOMMIT", future=True)
+    try:
+        with admin_engine.connect() as conn:
+            conn.execute(
+                text(
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                    f"WHERE datname = '{AGRIMART_CONCURRENCY_DB_NAME}' AND pid <> pg_backend_pid()"
+                )
+            )
+            conn.execute(text(f"DROP DATABASE IF EXISTS {AGRIMART_CONCURRENCY_DB_NAME}"))
+    finally:
+        admin_engine.dispose()
+
+
+def _setup_agrimart_concurrency_engine():
+    engine = create_engine(AGRIMART_CONCURRENCY_DB_URL, pool_size=8, pool_pre_ping=True, future=True)
+    alembic_ini = Path(__file__).resolve().parents[1] / "alembic.ini"
+    cfg = Config(str(alembic_ini))
+    cfg.set_main_option("sqlalchemy.url", AGRIMART_CONCURRENCY_DB_URL)
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        rev = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+        assert rev == "20261210_0009", f"Unexpected Alembic revision: {rev}"
+    SessionFactory = sessionmaker(
+        bind=engine,
+        autocommit=False,
+        autoflush=False,
+        expire_on_commit=False,
+    )
+    return engine, SessionFactory
+
+
+def _seed_pg16_paid_collective_pool(db, *, phone_prefix: str):
+    from app.core.security import hash_password
+    from app.models.pool import GroupOrderAllocation
+    from app.schemas.pool import PoolCreateRequest, PoolJoinRequest, PoolPlaceBidRequest
+    from app.services import pool_service
+
+    f1 = register_user(db, RegisterRequest(full_name="PG A3 Farmer 1", phone=f"{phone_prefix}01", password="StrongPassword@123", role="farmer", state="Maharashtra", district="Nashik")).user
+    f2 = register_user(db, RegisterRequest(full_name="PG A3 Farmer 2", phone=f"{phone_prefix}02", password="StrongPassword@123", role="farmer", state="Maharashtra", district="Pune")).user
+    buyer = register_user(db, RegisterRequest(full_name="PG A3 Buyer", phone=f"{phone_prefix}03", password="StrongPassword@123", role="buyer", state="Maharashtra", district="Mumbai")).user
+    admin = User(
+        full_name="PG A3 Admin",
+        phone=f"{phone_prefix}99",
+        password_hash=hash_password("AdminPass@2026"),
+        role="admin",
+        preferred_language="en",
+        verification_status="verified",
+        is_active=True,
+        state="Maharashtra",
+        district="Pune",
+    )
+    db.add(admin)
+    db.commit()
+
+    u1, u2, ub = db.get(User, f1.id), db.get(User, f2.id), db.get(User, buyer.id)
+    assert u1 and u2 and ub
+    c1 = create_crop_listing(db, farmer=u1, payload=CropCreateRequest(crop_name="Onion", category="Vegetables", quantity=Decimal("40.000"), unit="quintal", min_price_per_unit=Decimal("2000.00"), quality_grade="A", harvest_date=date.today(), state="Maharashtra", district="Nashik", status="active"))
+    c2 = create_crop_listing(db, farmer=u2, payload=CropCreateRequest(crop_name="Onion", category="Vegetables", quantity=Decimal("60.000"), unit="quintal", min_price_per_unit=Decimal("2000.00"), quality_grade="A", harvest_date=date.today(), state="Maharashtra", district="Pune", status="active"))
+
+    pool = pool_service.create_pool(
+        db,
+        creator=u1,
+        payload=PoolCreateRequest(
+            title="PG16 A3 Collective Pool",
+            crop_name="Onion",
+            quality_grade="A",
+            target_quantity=Decimal("100.000"),
+            unit="quintal",
+            target_price_per_unit=Decimal("2100.00"),
+            state="Maharashtra",
+            district="Nashik",
+            deadline_at=_future_pool_deadline(),
+            initial_status="open",
+            initial_listing_id=c1.id,
+            initial_contribution_quantity=Decimal("40.000"),
+        ),
+    )
+    pool_service.join_pool(db, pool_id=pool.id, farmer=u2, payload=PoolJoinRequest(listing_id=c2.id, contributed_quantity=Decimal("60.000")))
+    pool_service.open_pool_bidding(db, pool_id=pool.id, actor=u1)
+    detail = pool_service.place_pool_bid(db, pool_id=pool.id, buyer=ub, payload=PoolPlaceBidRequest(offered_price_per_unit=Decimal("2200.00"), quantity_requested=Decimal("100.000")))
+    accepted = pool_service.accept_pool_bid(db, pool_id=pool.id, bid_id=detail.bids[0].id, actor=u1)
+    order_id = accepted.orders[0].id
+
+    order_row = db.get(Order, order_id)
+    assert order_row is not None
+    order_row.payment_status = "paid"
+    pay_row = Payment(
+        payment_reference=f"PAY-PG16-{phone_prefix}",
+        order_id=order_row.id,
+        buyer_id=ub.id,
+        amount=order_row.total_amount,
+        amount_paise=int(order_row.total_amount * 100),
+        currency="INR",
+        status="captured",
+        is_primary_capture=True,
+        gateway_signature_verified=True,
+    )
+    db.add(pay_row)
+    allocs = list(db.scalars(select(GroupOrderAllocation).where(GroupOrderAllocation.order_id == order_row.id).order_by(GroupOrderAllocation.id.asc())).all())
+    for a in allocs:
+        a.payout_status = "ready_for_manual_payout"
+        db.add(a)
+    db.commit()
+    return pool.id, order_row.id, allocs[0].id, ub.id, admin.id
+
+
+def test_pg16_phase_a3_settlement_vs_cancellation_race():
+    """Verify PostgreSQL 16 Order -> GroupOrderAllocation lock prevents contradictory settlement/cancel states."""
+    if not _create_agrimart_concurrency_db():
+        pytest.skip("PostgreSQL 16 test instance is not reachable.")
+    engine, SessionFactory = _setup_agrimart_concurrency_engine()
+    try:
+        from app.models.pool import GroupOrderAllocation
+        from app.schemas.pool import AllocationSettleRequest
+        from app.services import pool_service
+
+        with SessionFactory() as db:
+            pool_id, order_id, alloc_id, buyer_id, admin_id = _seed_pg16_paid_collective_pool(db, phone_prefix="98761000")
+
+        barrier = threading.Barrier(2)
+
+        def _do_settle():
+            with SessionFactory() as wdb:
+                adm = wdb.get(User, admin_id)
+                assert adm is not None
+                barrier.wait(timeout=10)
+                try:
+                    pool_service.settle_allocation_manually(
+                        wdb,
+                        allocation_id=alloc_id,
+                        admin=adm,
+                        payload=AllocationSettleRequest(settlement_reference="NEFT-PG16-RACE-1"),
+                    )
+                    return ("settle", "ok")
+                except AppException as exc:
+                    wdb.rollback()
+                    return ("settle", exc.code)
+
+        def _do_cancel():
+            with SessionFactory() as wdb:
+                bu = wdb.get(User, buyer_id)
+                assert bu is not None
+                barrier.wait(timeout=10)
+                try:
+                    cancel_order(
+                        wdb,
+                        actor=bu,
+                        order_id=order_id,
+                        payload=OrderCancelRequest(reason="Concurrent cancel vs settle"),
+                        provider=RazorpayPaymentProvider(key_id="rzp_test_1", key_secret="secret_1234567890", webhook_secret="wh_123456"),
+                    )
+                    return ("cancel", "ok")
+                except AppException as exc:
+                    wdb.rollback()
+                    return ("cancel", exc.code)
+
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            f_settle = ex.submit(_do_settle)
+            f_cancel = ex.submit(_do_cancel)
+            res_settle = f_settle.result()
+            res_cancel = f_cancel.result()
+
+        # Mutual exclusion: strictly one succeeds and the loser receives an exact domain conflict
+        winners = [r for r in (res_settle, res_cancel) if r[1] == "ok"]
+        losers = [r for r in (res_settle, res_cancel) if r[1] != "ok"]
+        assert len(winners) == 1 and len(losers) == 1, (res_settle, res_cancel)
+
+        with SessionFactory() as db:
+            ord_row = db.get(Order, order_id)
+            alloc_row = db.get(GroupOrderAllocation, alloc_id)
+            pool_row = db.get(GroupPool, pool_id)
+            assert ord_row is not None and alloc_row is not None and pool_row is not None
+            if winners[0][0] == "settle":
+                assert res_cancel[1] == "SETTLED_ORDER_CANCELLATION_FORBIDDEN"
+                assert ord_row.status == "confirmed"
+                assert alloc_row.payout_status == "settled_manually"
+                assert pool_row.allocated_quantity == Decimal("100.000")
+            else:
+                assert res_settle[1] in ("ALLOCATION_NOT_READY_FOR_SETTLEMENT", "ORDER_PAYMENT_NOT_CAPTURED")
+                assert ord_row.status == "cancelled"
+                assert alloc_row.payout_status == "cancelled"
+                assert pool_row.allocated_quantity == Decimal("0.000")
+    finally:
+        engine.dispose()
+        _drop_agrimart_concurrency_db()
+
+
+def test_pg16_phase_a3_duplicate_concurrent_settlement():
+    """Verify PostgreSQL 16 prevents duplicate concurrent manual settlements & audit entries."""
+    if not _create_agrimart_concurrency_db():
+        pytest.skip("PostgreSQL 16 test instance is not reachable.")
+    engine, SessionFactory = _setup_agrimart_concurrency_engine()
+    try:
+        from app.models.pool import GroupOrderAllocation
+        from app.models.system import AdminAuditLog
+        from app.schemas.pool import AllocationSettleRequest
+        from app.services import pool_service
+
+        with SessionFactory() as db:
+            _, _, alloc_id, _, admin_id = _seed_pg16_paid_collective_pool(db, phone_prefix="98762000")
+
+        barrier = threading.Barrier(2)
+
+        def _settle(ref: str):
+            with SessionFactory() as wdb:
+                adm = wdb.get(User, admin_id)
+                assert adm is not None
+                barrier.wait(timeout=10)
+                try:
+                    res = pool_service.settle_allocation_manually(
+                        wdb,
+                        allocation_id=alloc_id,
+                        admin=adm,
+                        payload=AllocationSettleRequest(settlement_reference=ref),
+                    )
+                    return ("ok", res.settlement_reference)
+                except AppException as exc:
+                    wdb.rollback()
+                    return ("err", exc.code)
+
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            results = list(ex.map(_settle, ["NEFT-PG16-A", "NEFT-PG16-B"]))
+
+        oks = [r for r in results if r[0] == "ok"]
+        errs = [r for r in results if r[0] == "err"]
+        assert len(oks) == 1 and len(errs) == 1
+        assert errs[0][1] == "ALLOCATION_ALREADY_SETTLED"
+
+        with SessionFactory() as db:
+            alloc_row = db.get(GroupOrderAllocation, alloc_id)
+            audits = db.scalars(select(AdminAuditLog).where(AdminAuditLog.action == "pool_allocation_settled_manually")).all()
+            notifs = db.scalars(select(Notification).where(Notification.type == "pool_allocation_settled")).all()
+            assert alloc_row is not None and alloc_row.payout_status == "settled_manually"
+            assert alloc_row.settlement_reference == oks[0][1]
+            assert len(audits) == 1
+            assert len(notifs) == 1
+    finally:
+        engine.dispose()
+        _drop_agrimart_concurrency_db()
+
+
+def test_pg16_phase_a3_duplicate_concurrent_cancellation():
+    """Verify PostgreSQL 16 executes collective order cancellation only once under concurrent calls."""
+    if not _create_agrimart_concurrency_db():
+        pytest.skip("PostgreSQL 16 test instance is not reachable.")
+    engine, SessionFactory = _setup_agrimart_concurrency_engine()
+    try:
+        from app.models.pool import GroupOrderAllocation
+        from app.services import pool_service
+
+        with SessionFactory() as db:
+            pool_id, order_id, alloc_id, buyer_id, _ = _seed_pg16_paid_collective_pool(db, phone_prefix="98763000")
+            # Keep order unpaid so cancellation does not require live external Razorpay HTTP calls
+            ord_row = db.get(Order, order_id)
+            assert ord_row is not None
+            for pay in db.scalars(select(Payment).where(Payment.order_id == order_id)).all():
+                db.delete(pay)
+            ord_row.payment_status = "pending"
+            for a in db.scalars(select(GroupOrderAllocation).where(GroupOrderAllocation.order_id == order_id)).all():
+                a.payout_status = "pending_settlement"
+                db.add(a)
+            db.commit()
+
+        barrier = threading.Barrier(2)
+
+        def _cancel(reason: str):
+            with SessionFactory() as wdb:
+                bu = wdb.get(User, buyer_id)
+                assert bu is not None
+                barrier.wait(timeout=10)
+                try:
+                    cancel_order(wdb, actor=bu, order_id=order_id, payload=OrderCancelRequest(reason=reason))
+                    return ("ok", reason)
+                except AppException as exc:
+                    wdb.rollback()
+                    return ("err", exc.code)
+
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            results = list(ex.map(_cancel, ["Cancel A", "Cancel B"]))
+
+        oks = [r for r in results if r[0] == "ok"]
+        errs = [r for r in results if r[0] == "err"]
+        assert len(oks) == 1 and len(errs) == 1
+        assert errs[0][1] == "ORDER_ALREADY_CANCELLED"
+
+        with SessionFactory() as db:
+            ord_row = db.get(Order, order_id)
+            pool_row = db.get(GroupPool, pool_id)
+            alloc_row = db.get(GroupOrderAllocation, alloc_id)
+            hist = db.scalars(select(OrderHistory).where(OrderHistory.order_id == order_id, OrderHistory.action == "cancelled")).all()
+            assert ord_row is not None and ord_row.status == "cancelled"
+            assert pool_row is not None and pool_row.allocated_quantity == Decimal("0.000")
+            assert alloc_row is not None and alloc_row.payout_status == "cancelled"
+            assert len(hist) == 1
+    finally:
+        engine.dispose()
+        _drop_agrimart_concurrency_db()
+
+
+def test_pg16_phase_a3_settlement_rollback_and_valid_retry(monkeypatch: pytest.MonkeyPatch):
+    """Verify PostgreSQL 16 rolls back partial settlement mutations on exception and permits clean retry."""
+    if not _create_agrimart_concurrency_db():
+        pytest.skip("PostgreSQL 16 test instance is not reachable.")
+    engine, SessionFactory = _setup_agrimart_concurrency_engine()
+    try:
+        from app.models.pool import GroupOrderAllocation
+        from app.models.system import AdminAuditLog
+        from app.schemas.pool import AllocationSettleRequest
+        from app.services import audit_service, pool_service
+
+        with SessionFactory() as db:
+            _, _, alloc_id, _, admin_id = _seed_pg16_paid_collective_pool(db, phone_prefix="98764000")
+
+        def _boom(*_args, **_kwargs):
+            raise RuntimeError("Simulated PG16 audit failure")
+
+        monkeypatch.setattr(audit_service, "record_admin_audit", _boom)
+        with SessionFactory() as db:
+            adm = db.get(User, admin_id)
+            assert adm is not None
+            with pytest.raises(RuntimeError, match="Simulated PG16 audit failure"):
+                pool_service.settle_allocation_manually(
+                    db,
+                    allocation_id=alloc_id,
+                    admin=adm,
+                    payload=AllocationSettleRequest(settlement_reference="NEFT-PG16-BOOM"),
+                )
+            db.rollback()
+        monkeypatch.undo()
+
+        with SessionFactory() as db:
+            alloc_row = db.get(GroupOrderAllocation, alloc_id)
+            assert alloc_row is not None
+            assert alloc_row.payout_status == "ready_for_manual_payout"
+            assert alloc_row.settled_at is None
+            assert db.scalars(select(AdminAuditLog).where(AdminAuditLog.action == "pool_allocation_settled_manually")).all() == []
+
+            adm = db.get(User, admin_id)
+            assert adm is not None
+            settled = pool_service.settle_allocation_manually(
+                db,
+                allocation_id=alloc_id,
+                admin=adm,
+                payload=AllocationSettleRequest(settlement_reference="NEFT-PG16-RETRY-OK"),
+            )
+            assert settled.payout_status == "settled_manually"
+    finally:
+        engine.dispose()
+        _drop_agrimart_concurrency_db()
+
+
+def test_pg16_phase_a3_concurrent_partial_pool_bid_acceptance():
+    """Verify PostgreSQL 16 prevents over-allocation on concurrent partial bids while preserving remaining capacity."""
+    if not _create_agrimart_concurrency_db():
+        pytest.skip("PostgreSQL 16 test instance is not reachable.")
+    engine, SessionFactory = _setup_agrimart_concurrency_engine()
+    try:
+        from app.schemas.pool import PoolCreateRequest, PoolJoinRequest, PoolPlaceBidRequest
+        from app.services import pool_service
+
+        with SessionFactory() as db:
+            f1 = register_user(db, RegisterRequest(full_name="PG Part F1", phone="9876500001", password="StrongPassword@123", role="farmer", state="Maharashtra", district="Nashik")).user
+            f2 = register_user(db, RegisterRequest(full_name="PG Part F2", phone="9876500002", password="StrongPassword@123", role="farmer", state="Maharashtra", district="Pune")).user
+            b1 = register_user(db, RegisterRequest(full_name="PG Part B1", phone="9876500003", password="StrongPassword@123", role="buyer", state="Maharashtra", district="Mumbai")).user
+            b2 = register_user(db, RegisterRequest(full_name="PG Part B2", phone="9876500004", password="StrongPassword@123", role="buyer", state="Maharashtra", district="Thane")).user
+            b3 = register_user(db, RegisterRequest(full_name="PG Part B3", phone="9876500005", password="StrongPassword@123", role="buyer", state="Maharashtra", district="Pune")).user
+
+            u1, u2, ub1, ub2, ub3 = db.get(User, f1.id), db.get(User, f2.id), db.get(User, b1.id), db.get(User, b2.id), db.get(User, b3.id)
+            assert u1 and u2 and ub1 and ub2 and ub3
+            c1 = create_crop_listing(db, farmer=u1, payload=CropCreateRequest(crop_name="Soybean", category="Oilseeds", quantity=Decimal("40.000"), unit="quintal", min_price_per_unit=Decimal("4000.00"), quality_grade="A", harvest_date=date.today(), state="Maharashtra", district="Nashik", status="active"))
+            c2 = create_crop_listing(db, farmer=u2, payload=CropCreateRequest(crop_name="Soybean", category="Oilseeds", quantity=Decimal("60.000"), unit="quintal", min_price_per_unit=Decimal("4000.00"), quality_grade="A", harvest_date=date.today(), state="Maharashtra", district="Pune", status="active"))
+
+            pool = pool_service.create_pool(
+                db,
+                creator=u1,
+                payload=PoolCreateRequest(
+                    title="PG16 Partial Capacity Pool",
+                    crop_name="Soybean",
+                    category="Oilseeds",
+                    quality_grade="A",
+                    target_quantity=Decimal("100.000"),
+                    unit="quintal",
+                    target_price_per_unit=Decimal("4200.00"),
+                    state="Maharashtra",
+                    district="Nashik",
+                    deadline_at=_future_pool_deadline(),
+                    initial_status="open",
+                    initial_listing_id=c1.id,
+                    initial_contribution_quantity=Decimal("40.000"),
+                ),
+            )
+            pool_service.join_pool(db, pool_id=pool.id, farmer=u2, payload=PoolJoinRequest(listing_id=c2.id, contributed_quantity=Decimal("60.000")))
+            pool_service.open_pool_bidding(db, pool_id=pool.id, actor=u1)
+            d1 = pool_service.place_pool_bid(db, pool_id=pool.id, buyer=ub1, payload=PoolPlaceBidRequest(offered_price_per_unit=Decimal("4300.00"), quantity_requested=Decimal("40.000")))
+            d2 = pool_service.place_pool_bid(db, pool_id=pool.id, buyer=ub2, payload=PoolPlaceBidRequest(offered_price_per_unit=Decimal("4350.00"), quantity_requested=Decimal("70.000")))
+            bid_ids = [d1.bids[0].id, d2.bids[0].id]
+            assert len(bid_ids) == 2 and bid_ids[0] != bid_ids[1]
+            pool_id, u1_id, ub3_id = pool.id, u1.id, ub3.id
+
+        barrier = threading.Barrier(2)
+
+        def _accept_partial(bid_id):
+            with SessionFactory() as wdb:
+                u = wdb.get(User, u1_id)
+                assert u is not None
+                barrier.wait(timeout=10)
+                try:
+                    pool_service.accept_pool_bid(wdb, pool_id=pool_id, bid_id=bid_id, actor=u)
+                    return ("ok", bid_id)
+                except AppException as exc:
+                    wdb.rollback()
+                    return ("err", exc.code)
+
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            results = list(ex.map(_accept_partial, bid_ids))
+
+        oks = [r for r in results if r[0] == "ok"]
+        errs = [r for r in results if r[0] == "err"]
+        assert len(oks) == 1 and len(errs) == 1
+        assert errs[0][1] == "INSUFFICIENT_POOL_QUANTITY"
+
+        # Pool remains in 'bidding' with remaining capacity available for follow-up bid
+        with SessionFactory() as db:
+            p = db.get(GroupPool, pool_id)
+            assert p is not None and p.status == "bidding"
+            remaining = (p.current_quantity - p.allocated_quantity).quantize(Decimal("0.001"))
+            assert remaining in (Decimal("60.000"), Decimal("30.000"))
+            u1_row = db.get(User, u1_id)
+            ub3_row = db.get(User, ub3_id)
+            assert u1_row and ub3_row
+            d3 = pool_service.place_pool_bid(db, pool_id=pool_id, buyer=ub3_row, payload=PoolPlaceBidRequest(offered_price_per_unit=Decimal("4400.00"), quantity_requested=remaining))
+            followup_bid = next(b for b in d3.bids if b.status == "pending" and b.quantity_requested == remaining)
+            final_detail = pool_service.accept_pool_bid(db, pool_id=pool_id, bid_id=followup_bid.id, actor=u1_row)
+            assert final_detail.status == "order_created"
+            assert final_detail.allocated_quantity == Decimal("100.000")
+            assert len(final_detail.orders) == 2
+    finally:
+        engine.dispose()
+        _drop_agrimart_concurrency_db()
 
 
 

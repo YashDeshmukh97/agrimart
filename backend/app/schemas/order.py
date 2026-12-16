@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.schemas.bid import PublicBuyerSummary
 from app.schemas.crop import CropQualityGrade, CropUnit
 from app.schemas.marketplace import PublicFarmerSummary
+from app.schemas.pool import GroupOrderAllocationResponse
 
 OrderStatus = Literal[
     "placed",
@@ -114,6 +115,12 @@ class OrderSummaryResponse(BaseModel):
     updated_at: datetime
     farmer: PublicFarmerSummary | None = None
     buyer: PublicBuyerSummary
+    pool_id: UUID | None = None
+    pool_title: str | None = None
+    is_group_order: bool = False
+    origin_districts: list[str] = Field(default_factory=list)
+    multi_origin_notice: str | None = None
+    my_allocation: GroupOrderAllocationResponse | None = None
 
 
 class OrderDetailResponse(OrderSummaryResponse):

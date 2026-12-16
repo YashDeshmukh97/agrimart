@@ -8,6 +8,7 @@ import {
   UserNotification,
 } from '../../api/notifications';
 import { useLanguage } from '../../context/LanguageContext';
+import { formatDate } from '../../utils/formatters';
 import {
   getAdminDeliveryDetailPath,
   getBuyerBidDetailPath,
@@ -26,7 +27,7 @@ interface NotificationBellProps {
 }
 
 export const NotificationBell: React.FC<NotificationBellProps> = ({ role }) => {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const navigate = useNavigate();
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -91,12 +92,16 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ role }) => {
         navigate(getBuyerBidDetailPath(notif.reference_id));
       } else if (role === 'farmer') {
         navigate(getFarmerBidDetailPath(notif.reference_id));
+      } else if (role === 'admin') {
+        navigate(ROUTES.ADMIN.BIDS);
       }
     } else if (notif.reference_type === 'order' && notif.reference_id) {
       if (role === 'buyer') {
         navigate(getBuyerOrderDetailPath(notif.reference_id));
       } else if (role === 'farmer') {
         navigate(getFarmerOrderDetailPath(notif.reference_id));
+      } else if (role === 'admin') {
+        navigate(ROUTES.ADMIN.ORDERS);
       }
     } else if (notif.reference_type === 'delivery' && notif.reference_id) {
       if (role === 'buyer') {
@@ -109,7 +114,15 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ role }) => {
         navigate(getAdminDeliveryDetailPath(notif.reference_id));
       }
     } else if (notif.reference_type === 'payment' || notif.reference_type === 'refund') {
-      navigate(role === 'buyer' ? ROUTES.BUYER.ORDERS : ROUTES.FARMER.ORDERS);
+      if (role === 'buyer') {
+        navigate(ROUTES.BUYER.ORDERS);
+      } else if (role === 'farmer') {
+        navigate(ROUTES.FARMER.ORDERS);
+      } else if (role === 'transporter') {
+        navigate(ROUTES.TRANSPORTER.DELIVERIES);
+      } else if (role === 'admin') {
+        navigate(notif.reference_type === 'payment' ? ROUTES.ADMIN.PAYMENTS : ROUTES.ADMIN.ORDERS);
+      }
     }
   };
 
@@ -181,7 +194,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ role }) => {
                   </div>
                   <p className="mt-1 line-clamp-2 text-[11px] text-slate-600">{notif.message}</p>
                   <p className="mt-1 text-[10px] text-slate-400">
-                    {new Date(notif.created_at).toLocaleString('en-IN')}
+                    {formatDate(notif.created_at, language, { dateStyle: 'medium', timeStyle: 'short' })}
                   </p>
                 </button>
               ))

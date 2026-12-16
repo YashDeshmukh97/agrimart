@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import status
 from sqlalchemy import Numeric, case, cast, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.core.exceptions import AppException
 from app.db.base import utc_now
@@ -115,6 +115,20 @@ def _has_active_relations(db: Session, crop_id: UUID) -> bool:
     return active_pool_member is not None
 
 
+def _has_pending_accepted_bid(db: Session, crop: CropListing) -> bool:
+    """Return True when a convertible accepted bid on this listing awaits order conversion."""
+    converted_order_exists = select(Order.id).where(Order.bid_id == Bid.id).exists()
+    pending_accepted = db.scalar(
+        select(Bid.id).where(
+            Bid.listing_id == crop.id,
+            Bid.status == "accepted",
+            Bid.quantity_requested <= crop.quantity,
+            ~converted_order_exists,
+        )
+    )
+    return pending_accepted is not None
+
+
 def _has_any_relations(db: Session, crop_id: UUID) -> bool:
     any_bid = db.scalar(select(Bid.id).where(Bid.listing_id == crop_id))
     if any_bid is not None:
@@ -211,18 +225,30 @@ def create_crop_listing(
 def get_crop_listing(
     db: Session, crop_id: UUID, current_user: User
 ) -> CropListingResponse:
-    """Retrieve a single crop listing with visibility checks for non-owners."""
-    crop = _get_crop_or_404(db, crop_id)
-    if (
-        crop.farmer_id != current_user.id
-        and current_user.role != "admin"
-        and crop.status in ("draft", "archived")
-    ):
+    """Retrieve a single crop listing with visibility and moderation checks for non-owners."""
+    crop = db.scalar(
+        select(CropListing)
+        .options(joinedload(CropListing.farmer))
+        .where(CropListing.id == crop_id)
+    )
+    if crop is None:
         raise AppException(
-            detail="You do not have permission to view this private crop listing.",
-            code="FORBIDDEN",
-            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Crop listing not found.",
+            code="CROP_NOT_FOUND",
+            status_code=status.HTTP_404_NOT_FOUND,
         )
+    if crop.farmer_id != current_user.id and current_user.role != "admin":
+        if (
+            crop.status in ("draft", "archived")
+            or crop.moderation_status != "clear"
+            or crop.farmer is None
+            or not crop.farmer.is_active
+        ):
+            raise AppException(
+                detail="You do not have permission to view this private crop listing.",
+                code="FORBIDDEN",
+                status_code=status.HTTP_403_FORBIDDEN,
+            )
     return CropListingResponse.model_validate(crop)
 
 
@@ -238,9 +264,34 @@ def update_crop_listing(
             status_code=status.HTTP_409_CONFLICT,
         )
 
-    crop.crop_name = payload.crop_name.strip()
-    crop.category = payload.category.strip()
-    crop.variety = payload.variety.strip() if payload.variety else None
+    normalized_crop_name = payload.crop_name.strip()
+    normalized_category = payload.category.strip()
+    normalized_variety = payload.variety.strip() if payload.variety else None
+    normalized_quantity = Decimal(payload.quantity).quantize(Decimal("0.001"))
+    current_quantity = Decimal(crop.quantity).quantize(Decimal("0.001"))
+
+    if _has_pending_accepted_bid(db, crop):
+        critical_field_changed = (
+            normalized_crop_name != crop.crop_name
+            or normalized_category != crop.category
+            or normalized_variety != crop.variety
+            or normalized_quantity != current_quantity
+            or payload.unit != crop.unit
+            or payload.quality_grade != crop.quality_grade
+        )
+        if critical_field_changed:
+            raise AppException(
+                detail=(
+                    "Cannot modify crop identity, quantity, unit, or quality grade "
+                    "while an accepted bid is awaiting order conversion."
+                ),
+                code="CROP_FIELDS_LOCKED_BY_ACCEPTED_BID",
+                status_code=status.HTTP_409_CONFLICT,
+            )
+
+    crop.crop_name = normalized_crop_name
+    crop.category = normalized_category
+    crop.variety = normalized_variety
     crop.quantity = payload.quantity
     if not _has_any_relations(db, crop.id):
         crop.initial_quantity = payload.quantity

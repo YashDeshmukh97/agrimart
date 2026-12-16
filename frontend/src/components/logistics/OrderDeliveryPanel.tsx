@@ -39,6 +39,7 @@ export const OrderDeliveryPanel: React.FC<OrderDeliveryPanelProps> = ({
   const [existingDelivery, setExistingDelivery] = useState<DeliverySummary | null>(null);
   const [addresses, setAddresses] = useState<BuyerAddress[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [method, setMethod] = useState<DeliveryMethod>('buyer_pickup');
   const [selectedAddressId, setSelectedAddressId] = useState<string>('new');
@@ -58,6 +59,7 @@ export const OrderDeliveryPanel: React.FC<OrderDeliveryPanelProps> = ({
 
   const loadDeliveryState = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const listPromise =
         role === 'buyer'
@@ -78,6 +80,8 @@ export const OrderDeliveryPanel: React.FC<OrderDeliveryPanelProps> = ({
         const def = savedAddrs.find((a) => a.is_default) ?? savedAddrs[0];
         setSelectedAddressId(def.id);
       }
+    } catch (err) {
+      setLoadError(err instanceof ApiError ? err.message : 'Unable to load delivery status.');
     } finally {
       setLoading(false);
     }
@@ -168,6 +172,13 @@ export const OrderDeliveryPanel: React.FC<OrderDeliveryPanelProps> = ({
 
       {loading ? (
         <p className="text-xs text-slate-500">{t.common.loadingData}</p>
+      ) : loadError ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+          <span>{loadError}</span>
+          <button type="button" onClick={() => void loadDeliveryState()} className="mm-btn-secondary py-1 text-xs">
+            {t.common.retry}
+          </button>
+        </div>
       ) : existingDelivery && existingDelivery.is_active_attempt ? (
         <div className="rounded-xl border border-forest-100 bg-offwhite p-4 text-xs space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">

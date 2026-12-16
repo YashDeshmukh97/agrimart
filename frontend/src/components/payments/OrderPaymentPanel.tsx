@@ -27,7 +27,7 @@ import {
 import { Modal } from '../ui/Modal';
 import { useLanguage } from '../../context/LanguageContext';
 import { useToast } from '../../context/ToastContext';
-import { formatINR, formatStatusLabel, getStatusBadgeStyle } from '../../utils/formatters';
+import { formatDate, formatINR, formatStatusLabel, getStatusBadgeStyle } from '../../utils/formatters';
 import { openRazorpayCheckout } from '../../utils/razorpay';
 
 interface OrderPaymentPanelProps {
@@ -76,13 +76,14 @@ export const OrderPaymentPanel: React.FC<OrderPaymentPanelProps> = ({
   role,
   onOrderUpdated,
 }) => {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { showToast } = useToast();
 
   const [gatewayConfig, setGatewayConfig] = useState<PaymentGatewayConfig | null>(null);
   const [payments, setPayments] = useState<PaymentSummary[]>([]);
   const [refundsByPayment, setRefundsByPayment] = useState<Record<string, PaymentRefundItem[]>>({});
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [paying, setPaying] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [gatewayErrorBanner, setGatewayErrorBanner] = useState<string | null>(null);
@@ -94,6 +95,7 @@ export const OrderPaymentPanel: React.FC<OrderPaymentPanelProps> = ({
 
   const loadPayments = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const [cfg, pageRes] = await Promise.all([
         getPaymentGatewayConfig().catch(() => null),
@@ -131,6 +133,8 @@ export const OrderPaymentPanel: React.FC<OrderPaymentPanelProps> = ({
       } else {
         setRefundsByPayment({});
       }
+    } catch (err) {
+      setLoadError(err instanceof ApiError ? err.message : 'Unable to load payment records.');
     } finally {
       setLoading(false);
     }
@@ -390,7 +394,7 @@ export const OrderPaymentPanel: React.FC<OrderPaymentPanelProps> = ({
             <p className="text-slate-600">{t.payments.paidDateLabel}</p>
             <p className="font-semibold text-slate-800">
               {primaryCapture.captured_at
-                ? new Date(primaryCapture.captured_at).toLocaleDateString('en-IN')
+                ? formatDate(primaryCapture.captured_at, language)
                 : '—'}
             </p>
           </div>
@@ -452,6 +456,13 @@ export const OrderPaymentPanel: React.FC<OrderPaymentPanelProps> = ({
 
         {loading && payments.length === 0 ? (
           <p className="mt-2 text-xs text-slate-500">{t.common.loadingData}</p>
+        ) : loadError && payments.length === 0 ? (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+            <span>{loadError}</span>
+            <button type="button" onClick={() => void loadPayments()} className="mm-btn-secondary py-1 text-xs">
+              {t.common.retry}
+            </button>
+          </div>
         ) : payments.length === 0 ? (
           <p className="mt-2 text-xs text-slate-500">{t.payments.emptyHistory}</p>
         ) : (
@@ -499,7 +510,7 @@ export const OrderPaymentPanel: React.FC<OrderPaymentPanelProps> = ({
                   </div>
 
                   <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-600">
-                    <span>{new Date(p.created_at).toLocaleString('en-IN')}</span>
+                    <span>{formatDate(p.created_at, language, { dateStyle: 'medium', timeStyle: 'short' })}</span>
                     {p.gateway_payment_id && (
                       <span>
                         {t.payments.gatewayPaymentIdLabel}: {p.gateway_payment_id}

@@ -10,7 +10,7 @@ import {
 import { BidNegotiationEvent } from '../../api/bids';
 import { useLanguage } from '../../context/LanguageContext';
 import { CropUnit } from '../../types';
-import { formatINR } from '../../utils/formatters';
+import { formatDate, formatINR } from '../../utils/formatters';
 
 interface NegotiationTimelineProps {
   events: BidNegotiationEvent[];
@@ -21,7 +21,7 @@ export const NegotiationTimeline: React.FC<NegotiationTimelineProps> = ({
   events,
   unit,
 }) => {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
 
   const getActionMeta = (event: BidNegotiationEvent) => {
     switch (event.action) {
@@ -103,7 +103,7 @@ export const NegotiationTimeline: React.FC<NegotiationTimelineProps> = ({
 
                   <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
                     <Clock className="h-3 w-3" />
-                    {new Date(event.created_at).toLocaleString('en-IN')}
+                    {formatDate(event.created_at, language, { dateStyle: 'medium', timeStyle: 'short' })}
                   </span>
                 </div>
 

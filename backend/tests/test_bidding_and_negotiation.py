@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Bid, BidNegotiation, CropListing, Notification, Order
+from app.models import Bid, BidNegotiation, CropListing, Notification, Order, User
 
 
 def _register(
@@ -460,3 +460,198 @@ def test_buyer_counteroffer_accept_reject_withdraw_and_expiry_rules(
     # Filter checks on /bids/my and /farmer/bids
     assert client.get("/api/v1/bids/my?status=accepted", headers=buyer_headers).json()["total"] == 1
     assert client.get("/api/v1/farmer/bids?status=rejected", headers=farmer_headers).json()["total"] == 2
+
+
+def test_phase_a1_crop_lock_and_order_conversion_guards(
+    client: TestClient, db_session: Session
+):
+    farmer = _register(client, "9855556601", role="farmer", full_name="Farmer Lock Owner")
+    buyer = _register(client, "9855556602", role="buyer", full_name="Buyer Converter")
+    farmer_headers = {"Authorization": f"Bearer {farmer['access_token']}"}
+    buyer_headers = {"Authorization": f"Bearer {buyer['access_token']}"}
+
+    crop = _create_crop(client, farmer["access_token"], quantity="30.000", min_price_per_unit="2000.00")
+    base_update = {
+        "crop_name": crop["crop_name"],
+        "category": crop["category"],
+        "variety": crop["variety"],
+        "quantity": "30.000",
+        "unit": crop["unit"],
+        "min_price_per_unit": crop["min_price_per_unit"],
+        "quality_grade": crop["quality_grade"],
+        "harvest_date": crop["harvest_date"],
+        "available_until": crop["available_until"],
+        "description": crop["description"],
+        "state": crop["state"],
+        "district": crop["district"],
+    }
+
+    # 8. Critical crop fields can be updated normally when no accepted bid exists
+    pre_edit = client.put(
+        f"/api/v1/crops/{crop['id']}",
+        headers=farmer_headers,
+        json={**base_update, "quantity": "35.000", "quality_grade": "B"},
+    )
+    assert pre_edit.status_code == 200, pre_edit.text
+    assert Decimal(pre_edit.json()["quantity"]) == Decimal("35.000")
+    assert pre_edit.json()["quality_grade"] == "B"
+    base_update["quantity"] = "35.000"
+    base_update["quality_grade"] = "B"
+
+    # Place and accept bid 1 (10q awaiting order conversion)
+    b1 = client.post(
+        "/api/v1/bids",
+        headers=buyer_headers,
+        json={"listing_id": crop["id"], "offered_price_per_unit": "2100.00", "quantity_requested": "10.000"},
+    )
+    assert b1.status_code == 201
+    bid1_id = b1.json()["id"]
+    assert (
+        client.post(f"/api/v1/farmer/bids/{bid1_id}/accept", headers=farmer_headers).status_code == 200
+    )
+
+    # 6. Critical fields cannot be modified while an accepted bid awaits conversion
+    for field_override in (
+        {"crop_name": "Tomato"},
+        {"category": "Fruits"},
+        {"variety": "White Onion"},
+        {"quantity": "20.000"},
+        {"unit": "kg"},
+        {"quality_grade": "A"},
+    ):
+        blocked = client.put(
+            f"/api/v1/crops/{crop['id']}",
+            headers=farmer_headers,
+            json={**base_update, **field_override},
+        )
+        assert blocked.status_code == 409
+        assert blocked.json()["code"] == "CROP_FIELDS_LOCKED_BY_ACCEPTED_BID"
+
+    # 7. Unrelated permitted fields remain editable while accepted bid awaits conversion
+    allowed = client.put(
+        f"/api/v1/crops/{crop['id']}",
+        headers=farmer_headers,
+        json={
+            **base_update,
+            "description": "Updated storage packaging notes before dispatch.",
+            "min_price_per_unit": "2150.00",
+        },
+    )
+    assert allowed.status_code == 200, allowed.text
+    assert allowed.json()["description"] == "Updated storage packaging notes before dispatch."
+    assert Decimal(allowed.json()["min_price_per_unit"]) == Decimal("2150.00")
+
+    # 9. Normal accepted-bid-to-order conversion succeeds
+    conv1 = client.post(f"/api/v1/orders/from-bid/{bid1_id}", headers=buyer_headers)
+    assert conv1.status_code == 200, conv1.text
+    assert Decimal(conv1.json()["total_amount"]) == Decimal("21000.00")
+
+    # Place and accept bid 2 (10q), then test stale/invalid conversion protections
+    b2 = client.post(
+        "/api/v1/bids",
+        headers=buyer_headers,
+        json={"listing_id": crop["id"], "offered_price_per_unit": "2150.00", "quantity_requested": "10.000"},
+    )
+    assert b2.status_code == 201
+    bid2_id = b2.json()["id"]
+    assert (
+        client.post(f"/api/v1/farmer/bids/{bid2_id}/accept", headers=farmer_headers).status_code == 200
+    )
+
+    # 10a. Moderated listing blocks conversion of previously accepted bid
+    crop_row = db_session.get(CropListing, uuid.UUID(crop["id"]))
+    assert crop_row is not None
+    crop_row.moderation_status = "flagged"
+    db_session.commit()
+    conv_flagged = client.post(f"/api/v1/orders/from-bid/{bid2_id}", headers=buyer_headers)
+    assert conv_flagged.status_code == 409
+    assert conv_flagged.json()["code"] == "LISTING_UNAVAILABLE"
+
+    # Restore moderation status, deactivate farmer -> blocks conversion
+    crop_row.moderation_status = "clear"
+    farmer_row = db_session.get(User, uuid.UUID(farmer["user"]["id"]))
+    assert farmer_row is not None
+    farmer_row.is_active = False
+    db_session.commit()
+    conv_inactive = client.post(f"/api/v1/orders/from-bid/{bid2_id}", headers=buyer_headers)
+    assert conv_inactive.status_code == 409
+    assert conv_inactive.json()["code"] == "LISTING_UNAVAILABLE"
+
+    # Reactivate farmer, convert a non-accepted (rejected) bid -> blocked
+    farmer_row.is_active = True
+    db_session.commit()
+    b3 = client.post(
+        "/api/v1/bids",
+        headers=buyer_headers,
+        json={"listing_id": crop["id"], "offered_price_per_unit": "2050.00", "quantity_requested": "5.000"},
+    ).json()
+    client.post(f"/api/v1/farmer/bids/{b3['id']}/reject", headers=farmer_headers)
+    conv_rejected = client.post(f"/api/v1/orders/from-bid/{b3['id']}", headers=buyer_headers)
+    assert conv_rejected.status_code == 409
+    assert conv_rejected.json()["code"] == "BID_NOT_ACCEPTED"
+
+
+def test_phase_a2_bid_pagination_with_multiple_negotiations(
+    client: TestClient, db_session: Session
+):
+    farmer = _register(client, "9855557701", role="farmer", full_name="Bid Page Farmer")
+    buyer = _register(client, "9855557702", role="buyer", full_name="Bid Page Buyer")
+    f_headers = {"Authorization": f"Bearer {farmer['access_token']}"}
+    b_headers = {"Authorization": f"Bearer {buyer['access_token']}"}
+    crop = _create_crop(client, farmer["access_token"], quantity="50.000")
+
+    bid_ids: list[str] = []
+    for idx, price in enumerate(("2000.00", "2050.00", "2100.00")):
+        res = client.post(
+            "/api/v1/bids",
+            headers=b_headers,
+            json={
+                "listing_id": crop["id"],
+                "offered_price_per_unit": price,
+                "quantity_requested": "5.000",
+            },
+        )
+        assert res.status_code == 201
+        bid_id = res.json()["id"]
+        bid_ids.append(bid_id)
+        # Add multiple negotiation events per bid to verify collection loading never truncates pages
+        if idx < 2:
+            assert (
+                client.post(
+                    f"/api/v1/farmer/bids/{bid_id}/counteroffers",
+                    headers=f_headers,
+                    json={"proposed_price_per_unit": "2150.00", "proposed_quantity": "5.000"},
+                ).status_code
+                == 200
+            )
+            assert (
+                client.post(
+                    f"/api/v1/bids/{bid_id}/counteroffers",
+                    headers=b_headers,
+                    json={"proposed_price_per_unit": "2125.00", "proposed_quantity": "5.000"},
+                ).status_code
+                == 200
+            )
+
+    # Verify buyer & farmer paginated endpoints return exact unique parents across pages
+    for endpoint, hdrs in (("/api/v1/bids/my", b_headers), ("/api/v1/farmer/bids", f_headers)):
+        p1 = client.get(f"{endpoint}?page=1&page_size=2", headers=hdrs)
+        p2 = client.get(f"{endpoint}?page=2&page_size=2", headers=hdrs)
+        p3 = client.get(f"{endpoint}?page=3&page_size=2", headers=hdrs)
+        p1_repeat = client.get(f"{endpoint}?page=1&page_size=2", headers=hdrs)
+        assert p1.status_code == 200 and p2.status_code == 200 and p3.status_code == 200
+        d1, d2, d3 = p1.json(), p2.json(), p3.json()
+        assert d1["total"] == 3 and d1["total_pages"] == 2 and len(d1["items"]) == 2
+        assert d2["total"] == 3 and d2["total_pages"] == 2 and len(d2["items"]) == 1
+        assert d3["total"] == 3 and d3["items"] == []
+        ids_p1 = [item["id"] for item in d1["items"]]
+        ids_p2 = [item["id"] for item in d2["items"]]
+        assert set(ids_p1).isdisjoint(set(ids_p2))
+        assert set(ids_p1) | set(ids_p2) == set(bid_ids)
+        assert [item["id"] for item in p1_repeat.json()["items"]] == ids_p1
+        assert all(item["latest_negotiation_id"] is not None for item in d1["items"] + d2["items"])
+        assert all(item["crop"]["crop_name"] == "Onion" for item in d1["items"] + d2["items"])
+
+    # Status filter preserves unique pagination
+    filtered = client.get("/api/v1/bids/my?status=countered&page=1&page_size=1", headers=b_headers).json()
+    assert filtered["total"] == 2 and filtered["total_pages"] == 2 and len(filtered["items"]) == 1

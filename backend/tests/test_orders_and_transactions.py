@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from decimal import Decimal
 import json
 import uuid
@@ -6,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import CropListing, Notification, Order, OrderHistory
+from app.models import CropListing, GroupOrderAllocation, GroupPool, Notification, Order, OrderHistory
 
 
 def _register(
@@ -374,3 +375,84 @@ def test_order_cancellation_restores_stock_once_and_respects_archive_lock(
             Notification.reference_id == uuid.UUID(order2["id"]),
         )
     ) is not None
+
+
+def test_phase_a2_order_pagination_with_multiple_allocations(
+    client: TestClient, db_session: Session
+):
+    farmer1 = _register(client, "9866667701", role="farmer", full_name="Order Page Farmer 1")
+    farmer2 = _register(client, "9866667702", role="farmer", full_name="Order Page Farmer 2")
+    buyer = _register(client, "9866667703", role="buyer", full_name="Order Page Buyer")
+    f1_headers = {"Authorization": f"Bearer {farmer1['access_token']}"}
+    b_headers = {"Authorization": f"Bearer {buyer['access_token']}"}
+
+    crop = _create_crop(client, farmer1["access_token"], quantity="50.000")
+    crop2 = _create_crop(client, farmer2["access_token"], quantity="20.000")
+    f2_headers = {"Authorization": f"Bearer {farmer2['access_token']}"}
+    order_ids: list[str] = []
+
+    # Order 1: collective pool order with 2 farmer allocations (exercises to-many Order.allocations)
+    p_res = client.post(
+        "/api/v1/pools",
+        headers=f1_headers,
+        json={
+            "title": "Pagination Pool",
+            "crop_name": "Onion",
+            "category": "Vegetables",
+            "quality_grade": "A",
+            "unit": "quintal",
+            "target_quantity": "10.000",
+            "target_price_per_unit": "2100.00",
+            "state": "Maharashtra",
+            "district": "Nashik",
+            "deadline_at": "2026-12-30T18:00:00Z",
+            "initial_status": "open",
+            "initial_listing_id": crop["id"],
+            "initial_contribution_quantity": "5.000",
+        },
+    )
+    assert p_res.status_code == 201
+    pool_id = p_res.json()["id"]
+    assert (
+        client.post(
+            f"/api/v1/pools/{pool_id}/join",
+            headers=f2_headers,
+            json={"listing_id": crop2["id"], "contributed_quantity": "5.000"},
+        ).status_code
+        == 200
+    )
+    assert client.post(f"/api/v1/pools/{pool_id}/open-bidding", headers=f1_headers).status_code == 200
+    pb_res = client.post(
+        f"/api/v1/pools/{pool_id}/bids",
+        headers=b_headers,
+        json={"offered_price_per_unit": "2150.00", "quantity_requested": "10.000"},
+    )
+    assert pb_res.status_code == 201
+    p_bid_id = pb_res.json()["bids"][0]["id"]
+    acc_pool = client.post(f"/api/v1/pools/{pool_id}/bids/{p_bid_id}/accept", headers=f1_headers)
+    assert acc_pool.status_code == 200
+    order_ids.append(acc_pool.json()["orders"][0]["id"])
+
+    # Orders 2 & 3: standard individual orders
+    for _ in range(2):
+        bid_id = _place_and_accept_bid(
+            client, buyer["access_token"], farmer1["access_token"], crop["id"], price="2100.00", quantity="5.000"
+        )
+        ord_res = client.post(f"/api/v1/orders/from-bid/{bid_id}", headers=b_headers)
+        assert ord_res.status_code == 200
+        order_ids.append(ord_res.json()["id"])
+
+    for endpoint, hdrs in (("/api/v1/orders/my", b_headers), ("/api/v1/farmer/orders", f1_headers)):
+        p1 = client.get(f"{endpoint}?page=1&page_size=2", headers=hdrs).json()
+        p2 = client.get(f"{endpoint}?page=2&page_size=2", headers=hdrs).json()
+        p3 = client.get(f"{endpoint}?page=3&page_size=2", headers=hdrs).json()
+        assert p1["total"] == 3 and p1["total_pages"] == 2 and len(p1["items"]) == 2
+        assert p2["total"] == 3 and p2["total_pages"] == 2 and len(p2["items"]) == 1
+        assert p3["total"] == 3 and p3["items"] == []
+        ids_p1 = [i["id"] for i in p1["items"]]
+        ids_p2 = [i["id"] for i in p2["items"]]
+        assert set(ids_p1).isdisjoint(set(ids_p2))
+        assert set(ids_p1) | set(ids_p2) == set(order_ids)
+        coll_item = next(i for i in p1["items"] + p2["items"] if i["id"] == order_ids[0])
+        assert coll_item["is_group_order"] is True
+        assert coll_item["pool_title"] == "Pagination Pool"

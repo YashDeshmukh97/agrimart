@@ -91,7 +91,7 @@ export const AdminPaymentsPage: React.FC = () => {
       showToast({
         type: 'success',
         title: 'Refund Submitted',
-        description: `Refund initiated cleanly via Phase 8 gateway for ${refundModal.payment.payment_reference}.`,
+        description: `Refund initiated cleanly for ${refundModal.payment.payment_reference}.`,
       });
       setRefundModal(null);
       setRefundAmount('');
@@ -409,7 +409,7 @@ export const AdminPaymentsPage: React.FC = () => {
         {refundModal && (
           <form onSubmit={(e) => void handleRefundSubmit(e)} className="space-y-4 text-xs">
             <p className="text-slate-700">
-              Refund uses Phase 8 row-locked Razorpay refund service for{' '}
+              Refund uses verified payment gateway processing for{' '}
               <strong>{refundModal.payment.payment_reference}</strong> (Captured:{' '}
               {formatINR(Number(refundModal.payment.amount))}, Already refunded:{' '}
               {formatINR(Number(refundModal.payment.refunded_amount))}).

@@ -6,6 +6,7 @@ import uuid
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app.core.security import hash_password
 from app.models import CropListing, FarmerProfile, Mandi, MandiPrice, User
 
 
@@ -588,3 +589,232 @@ def test_buyer_dashboard_summary_rbac_and_empty_state(
 
     buyer_b_profile = client.get("/api/v1/profile", headers=buyer_b_headers).json()
     assert buyer_b_profile["buyer_profile"]["business_name"] == "Other Agro LLP"
+
+
+def test_marketplace_excludes_moderated_and_ineligible_listings(
+    client: TestClient, db_session: Session
+):
+    from app.services import ai_service
+
+    farmer = _register_user(client, "9844444430", role="farmer", full_name="Kiran Pawar")
+    inactive_farmer = _register_user(
+        client, "9844444431", role="farmer", full_name="Suspended Farmer"
+    )
+    buyer = _register_user(client, "9844444432", role="buyer", full_name="Sahyadri Buyer")
+
+    inactive_user = db_session.get(User, uuid.UUID(inactive_farmer["user"]["id"]))
+    assert inactive_user is not None
+    inactive_user.is_active = False
+    db_session.commit()
+
+    f_token = farmer["access_token"]
+    b_headers = {"Authorization": f"Bearer {buyer['access_token']}"}
+    farmer_id = uuid.UUID(farmer["user"]["id"])
+
+    clear_active = _create_crop_api(
+        client, f_token, crop_name="Clear Onion", category="Vegetables", quantity="25.000"
+    )
+    flagged_active = _create_crop_api(
+        client, f_token, crop_name="Flagged Onion", category="Vegetables", quantity="15.000"
+    )
+    under_review_active = _create_crop_api(
+        client, f_token, crop_name="Review Wheat", category="Grains", quantity="30.000"
+    )
+    archived_clear = _create_crop_api(
+        client, f_token, crop_name="Archived Tomato", category="Vegetables", quantity="12.000"
+    )
+    client.patch(
+        f"/api/v1/crops/{archived_clear['id']}/status",
+        headers={"Authorization": f"Bearer {f_token}"},
+        json={"status": "archived"},
+    )
+
+    # Mark moderated statuses directly on active listings (simulating admin flag/review actions)
+    flagged_row = db_session.get(CropListing, uuid.UUID(flagged_active["id"]))
+    review_row = db_session.get(CropListing, uuid.UUID(under_review_active["id"]))
+    assert flagged_row is not None and review_row is not None
+    flagged_row.moderation_status = "flagged"
+    review_row.moderation_status = "under_review"
+
+    db_session.add_all(
+        [
+            CropListing(
+                farmer_id=farmer_id,
+                crop_name="Zero Clear Chili",
+                category="Spices",
+                quantity=Decimal("0.000"),
+                initial_quantity=Decimal("10.000"),
+                unit="quintal",
+                min_price_per_unit=Decimal("8000.00"),
+                quality_grade="A",
+                harvest_date=date(2026, 12, 1),
+                state="Maharashtra",
+                district="Nashik",
+                status="active",
+                moderation_status="clear",
+                is_demo=False,
+            ),
+            CropListing(
+                farmer_id=inactive_user.id,
+                crop_name="Inactive Seller Onion",
+                category="Vegetables",
+                quantity=Decimal("40.000"),
+                initial_quantity=Decimal("40.000"),
+                unit="quintal",
+                min_price_per_unit=Decimal("2000.00"),
+                quality_grade="A",
+                harvest_date=date(2026, 12, 1),
+                state="Maharashtra",
+                district="Nashik",
+                status="active",
+                moderation_status="clear",
+                is_demo=False,
+            ),
+        ]
+    )
+    db_session.commit()
+
+    # Only the single clear + active + >0 quantity + active farmer listing is visible
+    mp_res = client.get("/api/v1/marketplace/crops?page=1&page_size=2", headers=b_headers)
+    assert mp_res.status_code == 200
+    mp_data = mp_res.json()
+    assert mp_data["total"] == 1
+    assert mp_data["total_pages"] == 1
+    assert [item["crop_name"] for item in mp_data["items"]] == ["Clear Onion"]
+
+    # Categories & Buyer Dashboard counts must match cleanly without leaking Grains/Spices
+    cat_res = client.get("/api/v1/marketplace/categories", headers=b_headers)
+    assert cat_res.status_code == 200
+    cats = cat_res.json()
+    assert len(cats) == 1
+    assert cats[0]["category"] == "Vegetables"
+    assert cats[0]["listing_count"] == 1
+    assert Decimal(cats[0]["total_quantity"]) == Decimal("25.000")
+
+    dash_res = client.get("/api/v1/buyer/dashboard/summary", headers=b_headers)
+    assert dash_res.status_code == 200
+    dash = dash_res.json()
+    assert dash["available_crop_listings"] == 1
+    assert dash["available_crop_categories"] == 1
+    assert Decimal(dash["available_crop_quantity"]) == Decimal("25.000")
+    assert [c["crop_name"] for c in dash["recent_crops"]] == ["Clear Onion"]
+
+    # Direct detail lookup: clear -> 200; flagged / under_review / archived -> 403
+    assert (
+        client.get(f"/api/v1/marketplace/crops/{clear_active['id']}", headers=b_headers).status_code
+        == 200
+    )
+    assert (
+        client.get(f"/api/v1/marketplace/crops/{flagged_active['id']}", headers=b_headers).status_code
+        == 403
+    )
+    assert (
+        client.get(
+            f"/api/v1/marketplace/crops/{under_review_active['id']}", headers=b_headers
+        ).status_code
+        == 403
+    )
+    assert (
+        client.get(
+            f"/api/v1/marketplace/crops/{archived_clear['id']}", headers=b_headers
+        ).status_code
+        == 403
+    )
+
+    # AI marketplace search must return the exact same clear listing set
+    buyer_user = db_session.get(User, uuid.UUID(buyer["user"]["id"]))
+    assert buyer_user is not None
+    ai_res, _, _ = ai_service._exec_query_marketplace_listings(db_session, buyer_user, {"limit": 10})
+    assert [r["crop_name"] for r in ai_res["records"]] == ["Clear Onion"]
+
+
+def test_phase_a1_moderation_and_inactive_farmer_guards(
+    client: TestClient, db_session: Session
+):
+    farmer = _register_user(client, "9811112201", role="farmer", full_name="Active Farmer")
+    buyer = _register_user(client, "9811112202", role="buyer", full_name="Buyer Viewer")
+    f_headers = {"Authorization": f"Bearer {farmer['access_token']}"}
+    b_headers = {"Authorization": f"Bearer {buyer['access_token']}"}
+
+    admin_user = User(
+        full_name="Moderation Admin",
+        phone="9811112299",
+        password_hash=hash_password("AdminPass@2026"),
+        role="admin",
+        preferred_language="en",
+        verification_status="verified",
+        is_active=True,
+        state="Maharashtra",
+        district="Pune",
+    )
+    db_session.add(admin_user)
+    db_session.commit()
+    admin_login = client.post(
+        "/api/v1/auth/login",
+        json={"identifier": "9811112299", "password": "AdminPass@2026"},
+    )
+    assert admin_login.status_code == 200
+    a_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+
+    clear_crop = _create_crop_api(client, farmer["access_token"], crop_name="Clear Tomato")
+    flagged_crop = _create_crop_api(client, farmer["access_token"], crop_name="Flagged Tomato")
+    review_crop = _create_crop_api(client, farmer["access_token"], crop_name="Review Tomato")
+
+    flagged_row = db_session.get(CropListing, uuid.UUID(flagged_crop["id"]))
+    review_row = db_session.get(CropListing, uuid.UUID(review_crop["id"]))
+    assert flagged_row is not None and review_row is not None
+    flagged_row.moderation_status = "flagged"
+    review_row.moderation_status = "under_review"
+    db_session.commit()
+
+    # 1 & 2. Buyers cannot retrieve flagged or under_review listings directly by UUID
+    for blocked_id in (flagged_crop["id"], review_crop["id"]):
+        assert client.get(f"/api/v1/crops/{blocked_id}", headers=b_headers).status_code == 403
+        assert (
+            client.get(f"/api/v1/marketplace/crops/{blocked_id}", headers=b_headers).status_code
+            == 403
+        )
+
+    # Clear listing remains directly accessible to buyers
+    assert client.get(f"/api/v1/crops/{clear_crop['id']}", headers=b_headers).status_code == 200
+
+    # 3. Buyer cannot bid on moderated listings
+    for blocked_id in (flagged_crop["id"], review_crop["id"]):
+        bid_res = client.post(
+            "/api/v1/bids",
+            headers=b_headers,
+            json={
+                "listing_id": blocked_id,
+                "offered_price_per_unit": "2100.00",
+                "quantity_requested": "5.000",
+            },
+        )
+        assert bid_res.status_code == 409
+        assert bid_res.json()["code"] == "LISTING_UNAVAILABLE"
+
+    # 5. Admin can still access moderated listings via direct lookup and admin moderation API
+    assert client.get(f"/api/v1/crops/{flagged_crop['id']}", headers=a_headers).status_code == 200
+    assert client.get(f"/api/v1/crops/{review_crop['id']}", headers=a_headers).status_code == 200
+    admin_crops = client.get("/api/v1/admin/crops?moderation_status=flagged", headers=a_headers)
+    assert admin_crops.status_code == 200
+    assert [c["id"] for c in admin_crops.json()["items"]] == [flagged_crop["id"]]
+
+    # 4. Inactive farmer cannot receive new bids (nor can buyers inspect their clear listing)
+    farmer_row = db_session.get(User, uuid.UUID(farmer["user"]["id"]))
+    assert farmer_row is not None
+    farmer_row.is_active = False
+    db_session.commit()
+
+    assert client.get(f"/api/v1/crops/{clear_crop['id']}", headers=b_headers).status_code == 403
+    inactive_bid = client.post(
+        "/api/v1/bids",
+        headers=b_headers,
+        json={
+            "listing_id": clear_crop["id"],
+            "offered_price_per_unit": "2100.00",
+            "quantity_requested": "5.000",
+        },
+    )
+    assert inactive_bid.status_code == 409
+    assert inactive_bid.json()["code"] == "LISTING_UNAVAILABLE"
+    assert client.get(f"/api/v1/crops/{clear_crop['id']}", headers=f_headers).status_code == 401

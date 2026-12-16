@@ -6,11 +6,13 @@ import { ApiError } from '../../api/client';
 import { Footer } from '../../components/layout/Footer';
 import { Navbar } from '../../components/layout/Navbar';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { useToast } from '../../context/ToastContext';
 import { getRoleDashboardPath, ROUTES } from '../../routes/routeConfig';
 
 export const LoginPage: React.FC = () => {
   const { login } = useAuth();
+  const { t } = useLanguage();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
@@ -27,10 +29,10 @@ export const LoginPage: React.FC = () => {
     const nextErrors: { identifier?: string; password?: string } = {};
 
     if (!identifier.trim()) {
-      nextErrors.identifier = 'Enter your 10-digit phone number or email address.';
+      nextErrors.identifier = t.auth.errLoginIdentifier;
     }
     if (password.length < 8) {
-      nextErrors.password = 'Password must be at least 8 characters.';
+      nextErrors.password = t.auth.errPassword;
     }
 
     setErrors(nextErrors);
@@ -44,8 +46,8 @@ export const LoginPage: React.FC = () => {
       });
       showToast({
         type: 'success',
-        title: `Welcome back, ${user.full_name}`,
-        description: `Signed in as ${user.role.toUpperCase()}.`,
+        title: `${t.auth.welcomeBack}, ${user.full_name}`,
+        description: `${t.auth.signedInAs} ${user.role.toUpperCase()}.`,
       });
       const fromPath = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname;
       const roleHome = getRoleDashboardPath(user.role);
@@ -56,7 +58,7 @@ export const LoginPage: React.FC = () => {
       const message =
         err instanceof ApiError
           ? err.message
-          : 'Unable to sign in right now. Please try again.';
+          : t.auth.signInFailed;
       setApiError(message);
     } finally {
       setSubmitting(false);
@@ -71,9 +73,9 @@ export const LoginPage: React.FC = () => {
         <div className="mm-card p-7">
           <div className="mb-6 text-center">
             <BrandMark className="mx-auto mb-3 h-12 w-12" />
-            <h1 className="text-2xl font-extrabold text-forest-900">Sign In to Agrimart</h1>
+            <h1 className="text-2xl font-extrabold text-forest-900">{t.auth.loginTitle}</h1>
             <p className="mt-1 text-sm text-slate-600">
-              Access your Farmer, Buyer, or Admin account
+              {t.auth.loginSubtitle}
             </p>
           </div>
 
@@ -90,7 +92,7 @@ export const LoginPage: React.FC = () => {
           <form onSubmit={handleSubmit} noValidate className="space-y-4">
             <div>
               <label htmlFor="login-identifier" className="mb-1.5 block text-xs font-bold text-slate-700">
-                Phone Number or Email
+                {t.auth.identifierLabel}
               </label>
               <div className="relative">
                 <Phone className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
@@ -100,7 +102,7 @@ export const LoginPage: React.FC = () => {
                   autoComplete="username"
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="9876543210 or name@example.com"
+                  placeholder={t.auth.identifierPlaceholder}
                   className="mm-input pl-10"
                 />
               </div>
@@ -111,7 +113,7 @@ export const LoginPage: React.FC = () => {
 
             <div>
               <label htmlFor="login-password" className="mb-1.5 block text-xs font-bold text-slate-700">
-                Password
+                {t.auth.passwordLabel}
               </label>
               <div className="relative">
                 <Lock className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
@@ -121,7 +123,7 @@ export const LoginPage: React.FC = () => {
                   autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter your password"
+                  placeholder={t.auth.passwordPlaceholder}
                   className="mm-input pl-10"
                 />
               </div>
@@ -134,18 +136,18 @@ export const LoginPage: React.FC = () => {
               {submitting ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Signing In...</span>
+                  <span>{t.auth.signingIn}</span>
                 </>
               ) : (
-                <span>Sign In</span>
+                <span>{t.auth.signInBtn}</span>
               )}
             </button>
           </form>
 
           <p className="mt-5 text-center text-sm text-slate-600">
-            New to Agrimart?{' '}
+            {t.auth.newToBrand}{' '}
             <Link to={ROUTES.PUBLIC.REGISTER} className="font-bold text-forest hover:underline">
-              Create a Farmer or Buyer account
+              {t.auth.createAccountLink}
             </Link>
           </p>
         </div>

@@ -31,8 +31,8 @@ import {
 } from '../../api/admin';
 import { ApiError } from '../../api/client';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
-import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
 import { PageHeader } from '../../components/ui/PageHeader';
+import { DashboardSkeleton } from '../../components/ui/Skeleton';
 import { StatCard } from '../../components/ui/StatCard';
 import { useLanguage } from '../../context/LanguageContext';
 import { ROUTES } from '../../routes/routeConfig';
@@ -95,9 +95,7 @@ export const AdminDashboardPage: React.FC = () => {
       />
 
       {loading ? (
-        <div className="flex min-h-[260px] items-center justify-center">
-          <LoadingSpinner size="lg" label={t.admin.loading} />
-        </div>
+        <DashboardSkeleton />
       ) : error || !kpis ? (
         <div className="mm-card border-red-200 bg-red-50 p-6 text-sm text-red-700">
           {error ?? 'Failed to load metrics.'}
@@ -108,17 +106,72 @@ export const AdminDashboardPage: React.FC = () => {
             <strong>Financial Scope Notice:</strong> {t.admin.noRevenueDisclaimer}
           </div>
 
+          {(kpis.pending_farmer_verification +
+            kpis.pending_transporter_verification +
+            kpis.pending_moderation_cases +
+            kpis.reconciliation_required_payments +
+            kpis.failed_deliveries +
+            kpis.pending_refunds >
+            0) && (
+            <section
+              aria-label={t.phaseC.adminNeedsAttention}
+              className="mm-card mm-animate-fade-up border-gold-300 bg-gold-50/60 p-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-sm font-extrabold text-forest-900">
+                  <AlertTriangle className="h-4 w-4 text-gold-700" />
+                  <span>{t.phaseC.adminNeedsAttention}</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {kpis.pending_farmer_verification > 0 && (
+                    <Link
+                      to={ROUTES.ADMIN.FARMERS}
+                      className="rounded-xl border border-gold-300 bg-white px-3 py-1.5 text-xs font-bold text-forest-900 transition hover:bg-gold-100"
+                    >
+                      {t.phaseC.adminReviewFarmers} ({kpis.pending_farmer_verification})
+                    </Link>
+                  )}
+                  {kpis.pending_moderation_cases > 0 && (
+                    <Link
+                      to={ROUTES.ADMIN.CROPS}
+                      className="rounded-xl border border-gold-300 bg-white px-3 py-1.5 text-xs font-bold text-forest-900 transition hover:bg-gold-100"
+                    >
+                      {t.phaseC.adminReviewCrops} ({kpis.pending_moderation_cases})
+                    </Link>
+                  )}
+                  {(kpis.reconciliation_required_payments > 0 || kpis.pending_refunds > 0) && (
+                    <Link
+                      to={ROUTES.ADMIN.PAYMENTS}
+                      className="rounded-xl border border-red-200 bg-white px-3 py-1.5 text-xs font-bold text-red-700 transition hover:bg-red-50"
+                    >
+                      {t.phaseC.adminReviewPayments} (
+                      {kpis.reconciliation_required_payments + kpis.pending_refunds})
+                    </Link>
+                  )}
+                  {kpis.failed_deliveries > 0 && (
+                    <Link
+                      to={ROUTES.ADMIN.LOGISTICS}
+                      className="rounded-xl border border-red-200 bg-white px-3 py-1.5 text-xs font-bold text-red-700 transition hover:bg-red-50"
+                    >
+                      {t.phaseC.adminReviewLogistics} ({kpis.failed_deliveries})
+                    </Link>
+                  )}
+                </div>
+              </div>
+            </section>
+          )}
+
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <StatCard
               label="Total Users"
-              value={String(kpis.total_users)}
+              value={kpis.total_users}
               helperText={`${kpis.active_farmers} Farmers • ${kpis.active_buyers} Buyers • ${kpis.active_transporters} Transporters`}
               icon={<Users className="h-5 w-5" />}
               isDemo={false}
             />
             <StatCard
               label="Pending Verifications"
-              value={String(kpis.pending_farmer_verification + kpis.pending_transporter_verification)}
+              value={kpis.pending_farmer_verification + kpis.pending_transporter_verification}
               helperText={`${kpis.pending_farmer_verification} Farmers • ${kpis.pending_transporter_verification} Transporters`}
               icon={<UserCheck className="h-5 w-5" />}
               accent="gold"
@@ -133,7 +186,7 @@ export const AdminDashboardPage: React.FC = () => {
             />
             <StatCard
               label="Orders Overview"
-              value={String(kpis.total_orders)}
+              value={kpis.total_orders}
               helperText={`${kpis.orders_awaiting_fulfilment} awaiting • ${kpis.completed_orders} completed • ${kpis.cancelled_orders} cancelled`}
               icon={<PackageCheck className="h-5 w-5" />}
               isDemo={false}
@@ -150,7 +203,7 @@ export const AdminDashboardPage: React.FC = () => {
             />
             <StatCard
               label="Deliveries"
-              value={String(kpis.total_deliveries)}
+              value={kpis.total_deliveries}
               helperText={`${kpis.deliveries_in_transit} in transit • ${kpis.completed_deliveries} done • ${kpis.failed_deliveries} failed`}
               icon={<Truck className="h-5 w-5" />}
               isDemo={false}
@@ -164,7 +217,7 @@ export const AdminDashboardPage: React.FC = () => {
             />
             <StatCard
               label="Refunds & Reconciliation"
-              value={`${kpis.reconciliation_required_payments}`}
+              value={kpis.reconciliation_required_payments}
               helperText={`${kpis.pending_refunds} pending refunds • Refunded: ${formatINR(Number(kpis.refunded_value))}`}
               icon={<AlertTriangle className="h-5 w-5" />}
               accent="gold"
@@ -201,7 +254,7 @@ export const AdminDashboardPage: React.FC = () => {
             <div className="mm-card min-w-0 p-5">
               <div className="mb-3">
                 <h2 className="text-base font-bold text-forest-900">Orders Over Time (Last 30 Days)</h2>
-                <p className="text-xs text-slate-500">PostgreSQL daily order counts</p>
+                <p className="text-xs text-slate-500">Daily recorded order counts</p>
               </div>
               {analytics && analytics.orders_over_time.length > 0 ? (
                 <div className="h-64 w-full">

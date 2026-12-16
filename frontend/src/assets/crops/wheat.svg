@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" fill="none">
+  <defs>
+    <linearGradient id="bg-wheat" x1="0" y1="0" x2="400" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F7F9F5"/>
+      <stop offset="100%" stop-color="#FDF5DF"/>
+    </linearGradient>
+    <linearGradient id="grain-wheat" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F2C85B"/>
+      <stop offset="100%" stop-color="#C68B22"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg-wheat)"/>
+  <ellipse cx="200" cy="250" rx="88" ry="14" fill="#2A4D36" opacity="0.08"/>
+  <path d="M174 246 L178 134 M200 248 L200 108 M226 246 L222 134" stroke="#B68328" stroke-width="4" stroke-linecap="round"/>
+  <g fill="url(#grain-wheat)" stroke="#9B6917" stroke-width="1.2">
+    <ellipse cx="192" cy="126" rx="8" ry="14" transform="rotate(-24 192 126)"/>
+    <ellipse cx="208" cy="126" rx="8" ry="14" transform="rotate(24 208 126)"/>
+    <ellipse cx="190" cy="150" rx="8.5" ry="15" transform="rotate(-24 190 150)"/>
+    <ellipse cx="210" cy="150" rx="8.5" ry="15" transform="rotate(24 210 150)"/>
+    <ellipse cx="190" cy="176" rx="8.5" ry="15" transform="rotate(-24 190 176)"/>
+    <ellipse cx="210" cy="176" rx="8.5" ry="15" transform="rotate(24 210 176)"/>
+    <ellipse cx="200" cy="102" rx="7" ry="13"/>
+    <ellipse cx="164" cy="154" rx="7" ry="12" transform="rotate(-28 164 154)"/>
+    <ellipse cx="176" cy="174" rx="7" ry="12" transform="rotate(-20 176 174)"/>
+    <ellipse cx="236" cy="154" rx="7" ry="12" transform="rotate(28 236 154)"/>
+    <ellipse cx="224" cy="174" rx="7" ry="12" transform="rotate(20 224 174)"/>
+  </g>
+  <path d="M200 88 L200 54 M186 112 L172 78 M214 112 L228 78" stroke="#C68B22" stroke-width="2" stroke-linecap="round"/>
+</svg>

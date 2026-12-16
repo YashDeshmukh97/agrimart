@@ -70,7 +70,7 @@ type ActionModalKind =
 
 export const DeliveryDetailPage: React.FC<DeliveryDetailPageProps> = ({ role }) => {
   const { deliveryId } = useParams<{ deliveryId: string }>();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { showToast } = useToast();
 
   const [delivery, setDelivery] = useState<DeliveryDetail | null>(null);
@@ -224,7 +224,7 @@ export const DeliveryDetailPage: React.FC<DeliveryDetailPageProps> = ({ role }) 
       showToast({
         type: 'success',
         title: 'Delivery Updated',
-        description: `${updated.delivery_reference} → ${formatStatusLabel(updated.status)}`,
+        description: `${updated.delivery_reference} → ${formatStatusLabel(updated.status, language)}`,
       });
     } catch (err) {
       showToast({
@@ -316,7 +316,7 @@ export const DeliveryDetailPage: React.FC<DeliveryDetailPageProps> = ({ role }) 
         title={delivery ? `${delivery.delivery_reference} — ${delivery.crop_name}` : t.logistics.deliveryRefLabel}
         subtitle={
           delivery
-            ? `${delivery.order_number} • ${Number(delivery.quantity)} ${delivery.unit} • ${formatStatusLabel(delivery.status)}`
+            ? `${delivery.order_number} • ${Number(delivery.quantity)} ${delivery.unit} • ${formatStatusLabel(delivery.status, language)}`
             : ''
         }
         actions={
@@ -336,7 +336,7 @@ export const DeliveryDetailPage: React.FC<DeliveryDetailPageProps> = ({ role }) 
             )}
             <Link to={backRoute} className="mm-btn-secondary text-xs">
               <ArrowLeft className="h-4 w-4" />
-              <span>{t.orders.cancelAction === 'Close' ? 'Back' : backRoute}</span>
+              <span>{t.common.back}</span>
             </Link>
           </div>
         }
@@ -347,7 +347,7 @@ export const DeliveryDetailPage: React.FC<DeliveryDetailPageProps> = ({ role }) 
       ) : error || !delivery ? (
         <div className="mm-card flex flex-col items-center justify-center p-8 text-center">
           <AlertCircle className="h-8 w-8 text-red-600" />
-          <p className="mt-3 text-sm font-bold text-slate-900">{error ?? 'Delivery not found'}</p>
+          <p className="mt-3 text-sm font-bold text-slate-900">{error ?? t.common.deliveryNotFound}</p>
           <button type="button" onClick={() => void loadDetail()} className="mm-btn-primary mt-4">
             <RefreshCw className="h-4 w-4" />
             <span>{t.common.retry}</span>
@@ -363,7 +363,7 @@ export const DeliveryDetailPage: React.FC<DeliveryDetailPageProps> = ({ role }) 
                   <span
                     className={`inline-flex rounded-full border px-3 py-1 text-xs font-bold ${getStatusBadgeStyle(delivery.status)}`}
                   >
-                    {formatStatusLabel(delivery.status)}
+                    {formatStatusLabel(delivery.status, language)}
                   </span>
                   <span className="rounded-full bg-forest-50 px-2.5 py-0.5 text-[11px] font-bold text-forest">
                     {delivery.delivery_method === 'buyer_pickup'
@@ -513,7 +513,7 @@ export const DeliveryDetailPage: React.FC<DeliveryDetailPageProps> = ({ role }) 
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-extrabold text-forest-900">
-                          {formatStatusLabel(proof.proof_type)} • Ref: {proof.reference_code}
+                          {formatStatusLabel(proof.proof_type, language)} • Ref: {proof.reference_code}
                         </span>
                         <span className="text-[11px] font-semibold text-slate-500">
                           {new Date(proof.created_at).toLocaleString('en-IN')}
@@ -547,15 +547,15 @@ export const DeliveryDetailPage: React.FC<DeliveryDetailPageProps> = ({ role }) 
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-extrabold text-forest-900">
                         {event.previous_status
-                          ? `${formatStatusLabel(event.previous_status)} → ${formatStatusLabel(event.new_status)}`
-                          : formatStatusLabel(event.new_status)}
+                          ? `${formatStatusLabel(event.previous_status, language)} → ${formatStatusLabel(event.new_status, language)}`
+                          : formatStatusLabel(event.new_status, language)}
                       </span>
                       <span className="text-[11px] font-semibold text-slate-500">
                         {new Date(event.created_at).toLocaleString('en-IN')}
                       </span>
                     </div>
                     <p className="mt-1 text-[10px] font-bold uppercase tracking-wide text-forest">
-                      {event.actor_role} • {formatStatusLabel(event.event_type)}
+                      {event.actor_role} • {formatStatusLabel(event.event_type, language)}
                     </p>
                     {event.note && <p className="mt-1 text-slate-700">{event.note}</p>}
                   </li>
@@ -660,7 +660,7 @@ export const DeliveryDetailPage: React.FC<DeliveryDetailPageProps> = ({ role }) 
                     {delivery.transporter.transport_business_name}
                   </p>
                   <p className="text-slate-600">
-                    {formatStatusLabel(delivery.transporter.vehicle_type)} •{' '}
+                    {formatStatusLabel(delivery.transporter.vehicle_type, language)} •{' '}
                     {delivery.transporter.vehicle_registration_ref}
                   </p>
                   {delivery.transporter.phone_number && (
@@ -680,7 +680,7 @@ export const DeliveryDetailPage: React.FC<DeliveryDetailPageProps> = ({ role }) 
       <Modal
         isOpen={Boolean(modalKind)}
         onClose={closeModal}
-        title={modalKind ? formatStatusLabel(modalKind) : ''}
+        title={modalKind ? formatStatusLabel(modalKind, language) : ''}
         footer={
           <>
             <button

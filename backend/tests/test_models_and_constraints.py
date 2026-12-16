@@ -41,6 +41,7 @@ def test_all_16_documented_tables_registered():
         "crop_listings",
         "group_pools",
         "group_pool_members",
+        "group_order_allocations",
         "bids",
         "bid_negotiations",
         "orders",

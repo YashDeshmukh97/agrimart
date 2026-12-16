@@ -10,7 +10,6 @@ import {
   MapPin,
   RefreshCw,
   ShieldCheck,
-  ShoppingBag,
   Sprout,
   TrendingUp,
   UserCheck,
@@ -21,6 +20,7 @@ import { getMarketplaceCropDetail, MarketplaceCropDetail } from '../../api/marke
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { CropImage } from '../../components/ui/CropImage';
 import { DemoDataBadge } from '../../components/ui/DemoDataBadge';
+import { FreshnessBadge } from '../../components/ui/FreshnessBadge';
 import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { useLanguage } from '../../context/LanguageContext';
@@ -38,7 +38,7 @@ interface CropDetailPageProps {
 
 export const CropDetailPage: React.FC<CropDetailPageProps> = ({ role }) => {
   const { cropId } = useParams<{ cropId: string }>();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { showToast } = useToast();
 
   const [crop, setCrop] = useState<MarketplaceCropDetail | null>(null);
@@ -116,7 +116,7 @@ export const CropDetailPage: React.FC<CropDetailPageProps> = ({ role }) => {
       showToast({
         type: 'success',
         title: t.bidding.bidSubmittedTitle,
-        description: `${formatINR(priceNum)}/${crop.unit} × ${qtyNum} ${crop.unit}`,
+        description: `${formatINR(priceNum, language)}/${crop.unit} × ${qtyNum} ${crop.unit}`,
       });
       await loadDetail();
     } catch (err) {
@@ -189,6 +189,7 @@ export const CropDetailPage: React.FC<CropDetailPageProps> = ({ role }) => {
                 <CropImage
                   src={crop.image_urls[selectedImageIdx] ?? crop.image_urls[0]}
                   alt={`${crop.crop_name} ${crop.variety ?? ''}`}
+                  cropName={crop.crop_name}
                   category={crop.category}
                   className="h-64 w-full sm:h-80"
                 />
@@ -199,7 +200,7 @@ export const CropDetailPage: React.FC<CropDetailPageProps> = ({ role }) => {
                   <span
                     className={`rounded-full border px-2.5 py-0.5 text-xs font-bold ${getStatusBadgeStyle(crop.status)}`}
                   >
-                    {formatStatusLabel(crop.status)}
+                    {formatStatusLabel(crop.status, language)}
                   </span>
                   {crop.is_demo && <DemoDataBadge />}
                 </div>
@@ -219,7 +220,9 @@ export const CropDetailPage: React.FC<CropDetailPageProps> = ({ role }) => {
                       <CropImage
                         src={imgUrl}
                         alt={`${crop.crop_name} thumbnail ${idx + 1}`}
+                        cropName={crop.crop_name}
                         category={crop.category}
+                        showAttributionBadge={false}
                         className="h-14 w-20"
                       />
                     </button>
@@ -285,7 +288,7 @@ export const CropDetailPage: React.FC<CropDetailPageProps> = ({ role }) => {
                 {t.cropDetail.askingRate}
               </p>
               <p className="mt-1 text-3xl font-extrabold text-forest">
-                {formatINR(Number(crop.min_price_per_unit))}
+                {formatINR(Number(crop.min_price_per_unit), language)}
                 <span className="text-base font-semibold text-slate-500"> / {crop.unit}</span>
               </p>
               <p className="mt-2 text-xs text-slate-600">
@@ -303,7 +306,7 @@ export const CropDetailPage: React.FC<CropDetailPageProps> = ({ role }) => {
                       <span>{t.bidding.placeBidTitle}</span>
                     </h3>
                     <p className="mt-0.5 text-xs text-slate-500">
-                      {t.cropDetail.askingRate}: {formatINR(Number(crop.min_price_per_unit))}/
+                      {t.cropDetail.askingRate}: {formatINR(Number(crop.min_price_per_unit), language)}/
                       {crop.unit} • {t.cropDetail.availableLot}: {Number(crop.quantity)} {crop.unit}
                     </p>
                   </div>
@@ -403,12 +406,12 @@ export const CropDetailPage: React.FC<CropDetailPageProps> = ({ role }) => {
                       </span>
                       <span className="text-sm font-extrabold text-forest">
                         {Number(offeredPrice) > 0 && Number(requestedQty) > 0
-                          ? formatINR(Number(offeredPrice) * Number(requestedQty))
+                          ? formatINR(Number(offeredPrice) * Number(requestedQty), language)
                           : '₹0'}
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div>
                       <button
                         type="submit"
                         disabled={submittingBid}
@@ -422,15 +425,6 @@ export const CropDetailPage: React.FC<CropDetailPageProps> = ({ role }) => {
                         <span>
                           {submittingBid ? t.bidding.submittingBid : t.bidding.submitBid}
                         </span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled
-                        title={t.cropDetail.phaseNotice}
-                        className="mm-btn-secondary w-full cursor-not-allowed opacity-60"
-                      >
-                        <ShoppingBag className="h-4 w-4" />
-                        <span>{t.cropDetail.directOrderSoon}</span>
                       </button>
                     </div>
                   </form>
@@ -455,7 +449,7 @@ export const CropDetailPage: React.FC<CropDetailPageProps> = ({ role }) => {
                   ) : (
                     <ShieldCheck className="h-3.5 w-3.5" />
                   )}
-                  <span>{formatStatusLabel(crop.farmer.verification_status)}</span>
+                  <span>{formatStatusLabel(crop.farmer.verification_status, language)}</span>
                 </span>
               </div>
 
@@ -505,44 +499,68 @@ export const CropDetailPage: React.FC<CropDetailPageProps> = ({ role }) => {
               </div>
             </div>
 
-            {/* Optional Real Mandi Price Benchmark */}
-            {crop.mandi_benchmark && (
+            {/* Real Mandi Price Benchmark & Provenance (honest unavailable state when absent) */}
+            {crop.mandi_benchmark ? (
               <div className="mm-card p-6">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <TrendingUp className="h-5 w-5 text-leaf-600" />
                     <h2 className="text-base font-bold text-forest-900">
                       {t.cropDetail.benchmarkTitle}
                     </h2>
                   </div>
-                  {crop.mandi_benchmark.is_demo && <DemoDataBadge />}
+                  <FreshnessBadge
+                    status={crop.mandi_benchmark.freshness_status}
+                    ageDays={crop.mandi_benchmark.age_days}
+                  />
                 </div>
                 <p className="mt-1 text-xs text-slate-500">
                   {crop.mandi_benchmark.mandi_name} ({crop.mandi_benchmark.district},{' '}
                   {crop.mandi_benchmark.state})
                 </p>
 
+                {crop.mandi_benchmark.freshness_status === 'STALE' && (
+                  <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+                    {t.mandi.staleWarning}
+                  </p>
+                )}
+
                 <div className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-offwhite p-4 text-xs">
                   <div>
                     <p className="text-slate-500">{t.cropDetail.modalPrice}</p>
                     <p className="mt-0.5 text-base font-extrabold text-forest">
-                      {formatINR(Number(crop.mandi_benchmark.modal_price))}/
+                      {formatINR(Number(crop.mandi_benchmark.modal_price), language)}/
                       {crop.mandi_benchmark.unit}
                     </p>
                   </div>
                   <div>
                     <p className="text-slate-500">{t.cropDetail.rangePrice}</p>
                     <p className="mt-0.5 font-bold text-slate-800">
-                      {formatINR(Number(crop.mandi_benchmark.min_price))} –{' '}
-                      {formatINR(Number(crop.mandi_benchmark.max_price))}
+                      {formatINR(Number(crop.mandi_benchmark.min_price), language)} –{' '}
+                      {formatINR(Number(crop.mandi_benchmark.max_price), language)}
                     </p>
                   </div>
-                  <div className="col-span-2">
+                  <div>
                     <p className="text-slate-500">
                       {t.cropDetail.recordedOn}: {crop.mandi_benchmark.recorded_date}
                     </p>
                   </div>
+                  <div>
+                    <p className="text-slate-500">
+                      {t.mandi.sourceLabel}: {crop.mandi_benchmark.source}
+                    </p>
+                  </div>
                 </div>
+              </div>
+            ) : (
+              <div className="mm-card border-dashed border-forest-200 bg-offwhite/60 p-5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold text-forest-900">
+                    {t.mandi.benchmarkUnavailableTitle}
+                  </h2>
+                  <FreshnessBadge status="UNAVAILABLE" />
+                </div>
+                <p className="mt-1.5 text-slate-600">{t.mandi.benchmarkUnavailableDesc}</p>
               </div>
             )}
           </div>

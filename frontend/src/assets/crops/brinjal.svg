@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" fill="none">
+  <defs>
+    <linearGradient id="bg-brinjal" x1="0" y1="0" x2="400" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F7F9F5"/>
+      <stop offset="100%" stop-color="#F2ECF6"/>
+    </linearGradient>
+    <radialGradient id="body-brinjal" cx="38%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#8B4DA8"/>
+      <stop offset="60%" stop-color="#5B2478"/>
+      <stop offset="100%" stop-color="#3B1152"/>
+    </radialGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg-brinjal)"/>
+  <ellipse cx="204" cy="244" rx="82" ry="15" fill="#2A4D36" opacity="0.1"/>
+  <path d="M196 86 C174 100, 148 144, 150 186 C152 222, 176 240, 206 240 C236 240, 258 218, 256 178 C254 134, 226 100, 196 86 Z" fill="url(#body-brinjal)"/>
+  <ellipse cx="182" cy="158" rx="11" ry="34" transform="rotate(-8 182 158)" fill="#FFFFFF" opacity="0.2"/>
+  <path d="M170 104 C178 86, 192 80, 200 80 C208 80, 222 86, 230 104 C216 98, 208 106, 200 114 C192 106, 184 98, 170 104 Z" fill="#3D7C39"/>
+  <path d="M200 82 C200 64, 206 52, 216 44" stroke="#2F6B3B" stroke-width="6" stroke-linecap="round"/>
+</svg>

@@ -21,7 +21,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   activeRole,
   onOpenMobileSidebar,
 }) => {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { user, isAuthenticated, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -43,7 +43,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={onOpenMobileSidebar}
-              aria-label="Open navigation menu"
+              aria-label={t.shared.openNavigationMenu}
               className="flex h-10 w-10 items-center justify-center rounded-xl border border-forest-200 text-forest hover:bg-forest-50 lg:hidden"
             >
               <Menu className="h-5 w-5" />
@@ -64,7 +64,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
 
         {isPublic ? (
-          <nav className="hidden items-center gap-6 lg:flex" aria-label="Main navigation">
+          <nav className="hidden items-center gap-6 lg:flex" aria-label={t.shared.mainNavigation}>
             <Link
               to={`${ROUTES.PUBLIC.REGISTER}?role=farmer`}
               className="text-sm font-semibold text-slate-700 transition hover:text-forest"
@@ -100,7 +100,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <span
                   className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${getStatusBadgeStyle(user.verification_status)}`}
                 >
-                  {formatStatusLabel(user.verification_status)}
+                  {formatStatusLabel(user.verification_status, language)}
                 </span>
               </Link>
             )}
@@ -125,7 +125,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   className="mm-btn-secondary px-3 py-2 text-xs"
                 >
                   <LogOut className="h-4 w-4" />
-                  <span>Sign Out</span>
+                  <span>{t.shared.signOut}</span>
                 </button>
               </div>
             ) : (
@@ -150,7 +150,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               className="hidden min-h-[40px] items-center gap-1.5 rounded-xl border border-forest-200 bg-white px-3 py-1.5 text-xs font-bold text-forest transition hover:bg-forest-50 lg:inline-flex"
             >
               <LogOut className="h-3.5 w-3.5" />
-              <span>Sign Out</span>
+              <span>{t.shared.signOut}</span>
             </button>
           )}
 
@@ -158,7 +158,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
-              aria-label="Toggle public menu"
+              aria-label={t.shared.togglePublicMenu}
               aria-expanded={mobileMenuOpen}
               className="flex h-10 w-10 items-center justify-center rounded-xl border border-forest-200 text-forest hover:bg-forest-50 lg:hidden"
             >
@@ -202,7 +202,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   onClick={handleSignOut}
                   className="mm-btn-secondary w-full"
                 >
-                  Sign Out
+                  {t.shared.signOut}
                 </button>
               </div>
             ) : (

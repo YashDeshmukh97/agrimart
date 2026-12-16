@@ -20,12 +20,14 @@ import {
   updateCropStatus,
 } from '../../api/crops';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
+import { CropImage } from '../../components/ui/CropImage';
 import { DataTable, TableColumn } from '../../components/ui/DataTable';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { FilterPanel } from '../../components/ui/FilterPanel';
 import { Modal } from '../../components/ui/Modal';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { SearchBar } from '../../components/ui/SearchBar';
+import { useLanguage } from '../../context/LanguageContext';
 import { useToast } from '../../context/ToastContext';
 import { ROUTES } from '../../routes/routeConfig';
 import { CropQualityGrade, CropUnit } from '../../types';
@@ -34,6 +36,7 @@ import { formatINR, formatStatusLabel, getStatusBadgeStyle } from '../../utils/f
 const LOCKED_STATUSES = new Set(['in_pool', 'reserved', 'sold', 'archived']);
 
 export const FarmerCropsPage: React.FC = () => {
+  const { t, language } = useLanguage();
   const { showToast } = useToast();
 
   const [items, setItems] = useState<CropListing[]>([]);
@@ -84,7 +87,7 @@ export const FarmerCropsPage: React.FC = () => {
       setTotal(res.total);
       setTotalPages(res.total_pages);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to fetch your crop listings.');
+      setError(err instanceof ApiError ? err.message : t.crops.loadError);
     } finally {
       setLoading(false);
     }
@@ -153,7 +156,7 @@ export const FarmerCropsPage: React.FC = () => {
       showToast({
         type: 'success',
         title: 'Crop Listing Updated',
-        description: `${editForm.crop_name} changes saved to PostgreSQL.`,
+        description: `${editForm.crop_name} changes saved.`,
       });
       setEditingCrop(null);
       await fetchCrops();
@@ -178,7 +181,7 @@ export const FarmerCropsPage: React.FC = () => {
       showToast({
         type: 'success',
         title: 'Listing Status Updated',
-        description: `${crop.crop_name} is now ${formatStatusLabel(nextStatus)}.`,
+        description: `${crop.crop_name} → ${formatStatusLabel(nextStatus, language)}`,
       });
       await fetchCrops();
     } catch (err) {
@@ -218,7 +221,7 @@ export const FarmerCropsPage: React.FC = () => {
   const columns: TableColumn<CropListing>[] = [
     {
       key: 'crop',
-      header: 'Crop & Variety',
+      header: t.crops.colCrop,
       render: (row) => (
         <div>
           <p className="font-bold text-forest-900">{row.crop_name}</p>
@@ -230,38 +233,38 @@ export const FarmerCropsPage: React.FC = () => {
     },
     {
       key: 'qty',
-      header: 'Quantity',
+      header: t.crops.quantityLabel,
       render: (row) => `${Number(row.quantity)} ${row.unit}`,
     },
     {
       key: 'price',
-      header: 'Min Price',
+      header: t.crops.colAskingRate,
       align: 'right',
       render: (row) => (
         <span className="font-bold text-forest">
-          {formatINR(Number(row.min_price_per_unit))}/{row.unit}
+          {formatINR(Number(row.min_price_per_unit), language)}/{row.unit}
         </span>
       ),
     },
     {
       key: 'location',
-      header: 'District',
+      header: t.crops.districtLabel,
       render: (row) => `${row.district}, ${row.state}`,
     },
     {
       key: 'status',
-      header: 'Status',
+      header: t.crops.colStatus,
       render: (row) => (
         <span
           className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-bold ${getStatusBadgeStyle(row.status)}`}
         >
-          {formatStatusLabel(row.status)}
+          {formatStatusLabel(row.status, language)}
         </span>
       ),
     },
     {
       key: 'actions',
-      header: 'Actions',
+      header: t.crops.colActions,
       align: 'right',
       render: (row) => {
         const isLocked = LOCKED_STATUSES.has(row.status);
@@ -275,7 +278,7 @@ export const FarmerCropsPage: React.FC = () => {
               className="inline-flex items-center gap-1 rounded-lg border border-forest-200 px-2.5 py-1.5 text-xs font-bold text-forest hover:bg-forest-50"
             >
               <Eye className="h-3.5 w-3.5" />
-              <span>View</span>
+              <span>{t.crops.viewBtn}</span>
             </button>
 
             {!isLocked && (
@@ -286,7 +289,7 @@ export const FarmerCropsPage: React.FC = () => {
                 className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
               >
                 <Edit3 className="h-3.5 w-3.5" />
-                <span>Edit</span>
+                <span>{t.crops.editBtn}</span>
               </button>
             )}
 
@@ -298,7 +301,7 @@ export const FarmerCropsPage: React.FC = () => {
                 className="inline-flex items-center gap-1 rounded-lg bg-leaf px-2.5 py-1.5 text-xs font-bold text-white hover:bg-leaf-600 disabled:opacity-50"
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                <span>Publish</span>
+                <span>{t.crops.publishBtn}</span>
               </button>
             )}
 
@@ -311,7 +314,7 @@ export const FarmerCropsPage: React.FC = () => {
                 className="inline-flex items-center gap-1 rounded-lg border border-gold-300 bg-gold-50 px-2.5 py-1.5 text-xs font-bold text-gold-700 hover:bg-gold-100 disabled:opacity-50"
               >
                 <Archive className="h-3.5 w-3.5" />
-                <span>Archive</span>
+                <span>{t.crops.archiveBtn}</span>
               </button>
             )}
 
@@ -325,7 +328,7 @@ export const FarmerCropsPage: React.FC = () => {
                   onClick={() => void handleStatusChange(row, 'draft')}
                   className="inline-flex items-center gap-1 rounded-lg border border-forest-200 px-2.5 py-1.5 text-xs font-bold text-forest hover:bg-forest-50 disabled:opacity-50"
                 >
-                  <span>Restore Draft</span>
+                  <span>{t.crops.restoreDraftBtn}</span>
                 </button>
               )}
 
@@ -337,7 +340,7 @@ export const FarmerCropsPage: React.FC = () => {
                   title="Locked archive due to historical records, moderation, or depleted quantity"
                   className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-500"
                 >
-                  Locked Archive
+                  {t.crops.lockedArchiveLabel}
                 </span>
               )}
 
@@ -359,12 +362,12 @@ export const FarmerCropsPage: React.FC = () => {
   return (
     <DashboardLayout role="farmer">
       <PageHeader
-        title="My Crop Listings"
-        subtitle="Create, edit, publish, archive, and manage your produce inventory stored in PostgreSQL."
+        title={t.crops.myCropsTitle}
+        subtitle={t.crops.myCropsSubtitle}
         actions={
           <Link to={ROUTES.FARMER.ADD_CROP} className="mm-btn-primary">
             <PlusCircle className="h-4 w-4" />
-            <span>Add New Crop</span>
+            <span>{t.crops.addNewBtn}</span>
           </Link>
         }
       />
@@ -376,7 +379,7 @@ export const FarmerCropsPage: React.FC = () => {
             setSearch(val);
             setPage(1);
           }}
-          placeholder="Search crop, variety, or district..."
+          placeholder={t.crops.searchPlaceholder}
         />
 
         <FilterPanel
@@ -390,39 +393,39 @@ export const FarmerCropsPage: React.FC = () => {
           fields={[
             {
               key: 'category',
-              label: 'Category',
+              label: t.crops.categoryLabel,
               value: category,
               onChange: (val) => {
                 setCategory(val);
                 setPage(1);
               },
               options: [
-                { label: 'All Categories', value: 'all' },
-                { label: 'Vegetables', value: 'Vegetables' },
-                { label: 'Grains', value: 'Grains' },
-                { label: 'Pulses', value: 'Pulses' },
-                { label: 'Fruits', value: 'Fruits' },
-                { label: 'Oilseeds', value: 'Oilseeds' },
-                { label: 'Spices', value: 'Spices' },
-                { label: 'Cash Crops', value: 'Cash Crops' },
+                { label: t.crops.allCategories, value: 'all' },
+                { label: t.crops.catVegetables, value: 'Vegetables' },
+                { label: t.crops.catGrains, value: 'Grains' },
+                { label: t.crops.catPulses, value: 'Pulses' },
+                { label: t.crops.catFruits, value: 'Fruits' },
+                { label: t.crops.catOilseeds, value: 'Oilseeds' },
+                { label: t.crops.catSpices, value: 'Spices' },
+                { label: t.crops.catCashCrops, value: 'Cash Crops' },
               ],
             },
             {
               key: 'status',
-              label: 'Status',
+              label: t.crops.colStatus,
               value: statusFilter,
               onChange: (val) => {
                 setStatusFilter(val);
                 setPage(1);
               },
               options: [
-                { label: 'All Statuses', value: 'all' },
-                { label: 'Active', value: 'active' },
-                { label: 'Draft', value: 'draft' },
-                { label: 'In Pool', value: 'in_pool' },
-                { label: 'Reserved', value: 'reserved' },
-                { label: 'Sold', value: 'sold' },
-                { label: 'Archived', value: 'archived' },
+                { label: t.crops.allStatuses, value: 'all' },
+                { label: formatStatusLabel('active', language), value: 'active' },
+                { label: formatStatusLabel('draft', language), value: 'draft' },
+                { label: formatStatusLabel('in_pool', language), value: 'in_pool' },
+                { label: formatStatusLabel('reserved', language), value: 'reserved' },
+                { label: formatStatusLabel('sold', language), value: 'sold' },
+                { label: formatStatusLabel('archived', language), value: 'archived' },
               ],
             },
           ]}
@@ -434,28 +437,31 @@ export const FarmerCropsPage: React.FC = () => {
             <p className="mt-3 text-sm font-bold text-slate-900">{error}</p>
             <button type="button" onClick={() => void fetchCrops()} className="mm-btn-primary mt-4">
               <RefreshCw className="h-4 w-4" />
-              <span>Retry</span>
+              <span>{t.common.retry}</span>
             </button>
           </div>
         ) : !loading && items.length === 0 ? (
           <EmptyState
-            title="No crop listings found"
-            description="Add a new crop listing or clear your active search and status filters."
+            title={t.crops.emptyTitle}
+            description={t.crops.emptyDesc}
             action={
               <Link to={ROUTES.FARMER.ADD_CROP} className="mm-btn-primary">
                 <PlusCircle className="h-4 w-4" />
-                <span>Add Crop Listing</span>
+                <span>{t.crops.addPageTitle}</span>
               </Link>
             }
           />
         ) : (
           <>
             <DataTable
-              title="Your Harvest Inventory"
+              title={t.crops.inventoryTitle}
               isLoading={loading}
               columns={columns}
               data={items}
               rowKey={(row) => row.id}
+              emptyTitle={t.crops.emptyTitle}
+              emptyDescription={t.crops.emptyDesc}
+              mobileScrollHint={t.crops.swipeTableHint}
             />
 
             {totalPages > 1 && (
@@ -496,10 +502,10 @@ export const FarmerCropsPage: React.FC = () => {
             ? `${inspectCrop.crop_name}${inspectCrop.variety ? ` (${inspectCrop.variety})` : ''}`
             : 'Crop Details'
         }
-        subtitle={inspectCrop ? `${inspectCrop.category} • ${formatStatusLabel(inspectCrop.status)}` : ''}
+        subtitle={inspectCrop ? `${inspectCrop.category} • ${formatStatusLabel(inspectCrop.status, language)}` : ''}
         footer={
           <button type="button" onClick={() => setInspectCrop(null)} className="mm-btn-secondary">
-            Close
+            {t.common.close}
           </button>
         }
       >
@@ -517,7 +523,7 @@ export const FarmerCropsPage: React.FC = () => {
               <div>
                 <p className="text-slate-500">Min Ask Price</p>
                 <p className="font-bold text-forest">
-                  {formatINR(Number(inspectCrop.min_price_per_unit))}/{inspectCrop.unit}
+                  {formatINR(Number(inspectCrop.min_price_per_unit), language)}/{inspectCrop.unit}
                 </p>
               </div>
               <div>
@@ -570,10 +576,34 @@ export const FarmerCropsPage: React.FC = () => {
         isOpen={Boolean(editingCrop)}
         onClose={() => setEditingCrop(null)}
         title={`Edit ${editingCrop?.crop_name ?? 'Crop Listing'}`}
-        subtitle="Changes are validated and persisted to PostgreSQL"
+        subtitle="Changes are validated and saved immediately"
         maxWidthClass="max-w-2xl"
       >
         <form onSubmit={handleSaveEdit} className="space-y-4">
+          <div className="flex flex-col gap-3 rounded-2xl border border-forest-100 bg-offwhite p-3 sm:flex-row sm:items-center">
+            <CropImage
+              src={editingCrop?.image_urls?.[0]}
+              alt={editForm.crop_name.trim() || editForm.category || t.marketplace.noImageFallback}
+              cropName={editForm.crop_name}
+              category={editForm.category}
+              className="h-28 w-full shrink-0 rounded-xl border border-forest-100 sm:w-40"
+            />
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-forest-800">
+                {t.crops.previewTitle}
+              </p>
+              <p className="truncate text-sm font-extrabold text-forest-900">
+                {editForm.crop_name.trim() || editForm.category}
+                {editForm.variety.trim() ? ` (${editForm.variety.trim()})` : ''}
+              </p>
+              <p className="text-xs text-slate-600">
+                {editingCrop?.image_urls?.length
+                  ? t.crops.previewUploadedNote
+                  : t.crops.previewIllustrativeNote}
+              </p>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label className="mb-1 block text-xs font-bold text-slate-700">Crop Name *</label>
@@ -591,13 +621,13 @@ export const FarmerCropsPage: React.FC = () => {
                 onChange={(e) => setEditForm({ ...editForm, category: e.target.value })}
                 className="mm-input"
               >
-                <option value="Vegetables">Vegetables</option>
-                <option value="Grains">Grains</option>
-                <option value="Pulses">Pulses</option>
-                <option value="Fruits">Fruits</option>
-                <option value="Oilseeds">Oilseeds</option>
-                <option value="Spices">Spices</option>
-                <option value="Cash Crops">Cash Crops</option>
+                <option value="Vegetables">{t.crops.catVegetables}</option>
+                <option value="Grains">{t.crops.catGrains}</option>
+                <option value="Pulses">{t.crops.catPulses}</option>
+                <option value="Fruits">{t.crops.catFruits}</option>
+                <option value="Oilseeds">{t.crops.catOilseeds}</option>
+                <option value="Spices">{t.crops.catSpices}</option>
+                <option value="Cash Crops">{t.crops.catCashCrops}</option>
               </select>
             </div>
             <div>
@@ -647,7 +677,7 @@ export const FarmerCropsPage: React.FC = () => {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-bold text-slate-700">Grade *</label>
+              <label className="mb-1 block text-xs font-bold text-slate-700">{t.crops.gradeLabel} *</label>
               <select
                 value={editForm.quality_grade}
                 onChange={(e) =>
@@ -655,10 +685,10 @@ export const FarmerCropsPage: React.FC = () => {
                 }
                 className="mm-input"
               >
-                <option value="A">Grade A</option>
-                <option value="B">Grade B</option>
-                <option value="C">Grade C</option>
-                <option value="organic">Organic</option>
+                <option value="A">{t.crops.gradeA}</option>
+                <option value="B">{t.crops.gradeB}</option>
+                <option value="C">{t.crops.gradeC}</option>
+                <option value="organic">{t.crops.gradeOrganic}</option>
               </select>
             </div>
           </div>
@@ -706,7 +736,7 @@ export const FarmerCropsPage: React.FC = () => {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">Description</label>
+            <label className="mb-1 block text-xs font-bold text-slate-700">{t.crops.descriptionLabel}</label>
             <textarea
               rows={2}
               value={editForm.description}
@@ -721,16 +751,16 @@ export const FarmerCropsPage: React.FC = () => {
               onClick={() => setEditingCrop(null)}
               className="mm-btn-secondary"
             >
-              Cancel
+              {t.common.cancel}
             </button>
             <button type="submit" disabled={savingEdit} className="mm-btn-primary">
               {savingEdit ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Saving...</span>
+                  <span>{t.common.saving}</span>
                 </>
               ) : (
-                <span>Save Changes</span>
+                <span>{t.crops.saveChanges}</span>
               )}
             </button>
           </div>
@@ -741,8 +771,8 @@ export const FarmerCropsPage: React.FC = () => {
       <Modal
         isOpen={Boolean(deletingCrop)}
         onClose={() => setDeletingCrop(null)}
-        title="Delete Crop Listing?"
-        subtitle="Unreferenced listings are permanently deleted; listings with historical records are archived."
+        title={t.crops.deleteModalTitle}
+        subtitle={t.crops.deleteModalSubtitle}
         footer={
           <>
             <button
@@ -750,7 +780,7 @@ export const FarmerCropsPage: React.FC = () => {
               onClick={() => setDeletingCrop(null)}
               className="mm-btn-secondary"
             >
-              Cancel
+              {t.common.cancel}
             </button>
             <button
               type="button"
@@ -761,10 +791,10 @@ export const FarmerCropsPage: React.FC = () => {
               {busyId === deletingCrop?.id ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Deleting...</span>
+                  <span>{t.crops.deletingLabel}</span>
                 </>
               ) : (
-                <span>Confirm Delete</span>
+                <span>{t.crops.confirmDeleteBtn}</span>
               )}
             </button>
           </>

@@ -8,7 +8,7 @@
 
 ## Pre-Phase 1 & Pre-Phase 2 Environment Prerequisites
 
-Based on Phase 0 workspace inspection (`c:\Users\Yash Deshmukh\OneDrive\Desktop\agritech`):
+Based on Phase 0 workspace inspection (`<repo-root>`):
 - **Ready Now:** Node.js (`v24.21.0`), npm (`11.19.0`), Git, Docker CLI. (Phase 1 Frontend Foundation can begin immediately.)
 - **Needed Before Phase 2 (Backend & Database):**
   - Install **Python 3.11+** (and `pip` / `uv`), OR run backend inside a Python container.

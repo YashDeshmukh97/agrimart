@@ -1,4 +1,4 @@
-import { API_BASE_URL, ApiError, apiRequest, getStoredAccessToken } from './client';
+import { ApiError, apiFetchRaw, apiRequest } from './client';
 
 export interface PaginatedResponse<T> {
   items: T[];
@@ -652,10 +652,8 @@ export async function downloadAdminReportCsv(
   }
 ): Promise<void> {
   const qs = buildQs(params);
-  const token = getStoredAccessToken();
-  const res = await fetch(`${API_BASE_URL}/admin/reports/${reportType}/export${qs}`, {
+  const res = await apiFetchRaw(`/admin/reports/${reportType}/export${qs}`, {
     method: 'GET',
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!res.ok) {
     throw new ApiError(`CSV export failed (${res.status})`, res.status, `HTTP_${res.status}`);

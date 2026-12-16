@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" fill="none">
+  <defs>
+    <linearGradient id="bg-chilli" x1="0" y1="0" x2="400" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F7F9F5"/>
+      <stop offset="100%" stop-color="#E8F4E7"/>
+    </linearGradient>
+    <linearGradient id="pod-chilli" x1="130" y1="80" x2="260" y2="230" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4EB44E"/>
+      <stop offset="100%" stop-color="#1E6B2D"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg-chilli)"/>
+  <ellipse cx="200" cy="242" rx="92" ry="15" fill="#2A4D36" opacity="0.1"/>
+  <path d="M168 88 C166 72, 158 58, 148 50" stroke="#2F6B3B" stroke-width="5" stroke-linecap="round"/>
+  <path d="M160 88 C144 96, 146 138, 174 176 C202 214, 248 232, 276 226 C260 212, 232 184, 212 146 C194 112, 180 86, 160 88 Z" fill="url(#pod-chilli)"/>
+  <path d="M236 96 C238 80, 246 66, 256 58" stroke="#2F6B3B" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M226 96 C210 100, 206 134, 224 168 C242 200, 274 216, 294 212 C282 198, 262 174, 250 142 C240 114, 236 94, 226 96 Z" fill="#3D9C42"/>
+  <path d="M164 112 C164 134, 178 160, 200 184" stroke="#A6E3A1" stroke-width="3" stroke-linecap="round" opacity="0.55"/>
+</svg>

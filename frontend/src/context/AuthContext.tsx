@@ -9,6 +9,7 @@ import {
   registerUser,
 } from '../api/auth';
 import {
+  ApiError,
   clearStoredTokens,
   getStoredAccessToken,
   getStoredRefreshToken,
@@ -63,9 +64,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const current = await getCurrentUser();
       applyUser(current);
       return current;
-    } catch {
-      clearStoredTokens();
-      setUser(null);
+    } catch (err) {
+      // Only wipe tokens when authentication is definitively rejected; preserve tokens on transient network/5xx errors
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        clearStoredTokens();
+        setUser(null);
+      }
       return null;
     }
   }, [applyUser]);

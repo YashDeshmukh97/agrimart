@@ -57,6 +57,10 @@ services:
       CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080,https://localhost,capacitor://localhost
       PAYMENT_MODE: test
       PAYMENT_ALLOW_LIVE: "false"
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-4-hydrogen}
+      DATA_GOV_API_KEY: ${DATA_GOV_API_KEY:-}
+      DATA_GOV_MANDI_RESOURCE_ID: ${DATA_GOV_MANDI_RESOURCE_ID:-9ef84268-d588-465a-a308-a864a43d0070}
     ports:
       - "8000:8000"
     depends_on:

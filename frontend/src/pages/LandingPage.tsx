@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -10,21 +10,49 @@ import {
   TrendingUp,
   Users,
 } from 'lucide-react';
+import { getMandiPriceSummary, MandiPriceSummary } from '../api/mandis';
+import { GroupPoolSummary, listPools } from '../api/pools';
 import { Footer } from '../components/layout/Footer';
 import { Navbar } from '../components/layout/Navbar';
 import { DemoDataBadge } from '../components/ui/DemoDataBadge';
+import { FreshnessBadge } from '../components/ui/FreshnessBadge';
 import { MandiPriceTrendChart } from '../components/charts/MandiPriceCharts';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
-import { demoCropListings, demoGroupPools, demoMandiPriceTrend } from '../data/demoData';
+import { demoCropListings, demoGroupPools } from '../data/demoData';
 import { getRoleDashboardPath, ROUTES } from '../routes/routeConfig';
 import { formatINR } from '../utils/formatters';
 
 export const LandingPage: React.FC = () => {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { user, isAuthenticated } = useAuth();
+  const [mandiSummary, setMandiSummary] = useState<MandiPriceSummary | null>(null);
+  const [livePool, setLivePool] = useState<GroupPoolSummary | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    getMandiPriceSummary({ include_demo: false })
+      .then((res) => {
+        if (active) setMandiSummary(res);
+      })
+      .catch(() => {
+        if (active) setMandiSummary(null);
+      });
+    listPools({ page_size: 1 })
+      .then((res) => {
+        if (active && res.items.length > 0) setLivePool(res.items[0]);
+      })
+      .catch(() => {
+        if (active) setLivePool(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const featuredListings = demoCropListings.slice(0, 3);
   const featuredPool = demoGroupPools[0];
+  const heroPrice = mandiSummary?.latest_prices?.[0] ?? null;
 
   const farmerTarget =
     isAuthenticated && user?.role === 'farmer'
@@ -63,72 +91,134 @@ export const LandingPage: React.FC = () => {
 
               <div className="mt-8 flex flex-wrap items-center gap-3.5">
                 <Link to={farmerTarget} className="mm-btn-gold">
-                  <span>{isAuthenticated && user?.role === 'farmer' ? t.nav.dashboard : 'Join as Farmer'}</span>
+                  <span>{isAuthenticated && user?.role === 'farmer' ? t.nav.dashboard : t.landingExtras.joinAsFarmer}</span>
                   <ArrowRight className="h-4 w-4" />
                 </Link>
                 <Link
                   to={buyerTarget}
                   className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-white/30 bg-white/10 px-5 py-2.5 text-sm font-semibold text-white backdrop-blur transition hover:bg-white/20"
                 >
-                  <span>{isAuthenticated && user?.role === 'buyer' ? t.nav.dashboard : 'Join as Buyer'}</span>
+                  <span>{isAuthenticated && user?.role === 'buyer' ? t.nav.dashboard : t.landingExtras.joinAsBuyer}</span>
                 </Link>
                 <Link
                   to={isAuthenticated && user ? getRoleDashboardPath(user.role) : ROUTES.PUBLIC.LOGIN}
                   className="inline-flex min-h-[44px] items-center justify-center px-3 py-2 text-sm font-semibold text-gold-200 underline-offset-4 hover:underline"
                 >
-                  {isAuthenticated ? `Open ${t.nav.dashboard}` : t.nav.login}
+                  {isAuthenticated ? t.landingExtras.openDashboard : t.nav.login}
                 </Link>
               </div>
             </div>
 
             <div className="lg:col-span-5">
               <div className="rounded-3xl border border-white/15 bg-white/10 p-6 shadow-elevated backdrop-blur-md">
-                <div className="mb-4 flex items-center justify-between">
-                  <div>
-                    <p className="text-xs font-bold uppercase tracking-wider text-gold-200">
-                      Sample Mandi Benchmark
+                {heroPrice ? (
+                  <>
+                    <div className="mb-4 flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold uppercase tracking-wider text-gold-200">
+                          {t.mandi.landingLiveBadge}
+                        </p>
+                        <p className="text-lg font-bold text-white">
+                          {heroPrice.mandi_name} • {heroPrice.crop_name}
+                        </p>
+                      </div>
+                      <FreshnessBadge
+                        status={heroPrice.freshness_status}
+                        ageDays={heroPrice.age_days}
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-3">
+                      <div className="rounded-2xl bg-forest-900/60 p-3.5">
+                        <p className="text-[11px] text-forest-200">{t.mandi.minPriceLabel}</p>
+                        <p className="mt-1 text-lg font-extrabold text-white">
+                          {formatINR(Number(heroPrice.min_price), language)}
+                        </p>
+                      </div>
+                      <div className="rounded-2xl border border-gold/40 bg-forest-900/80 p-3.5">
+                        <p className="text-[11px] text-gold-200">{t.mandi.modalPriceLabel}</p>
+                        <p className="mt-1 text-lg font-extrabold text-gold">
+                          {formatINR(Number(heroPrice.modal_price), language)}
+                        </p>
+                      </div>
+                      <div className="rounded-2xl bg-forest-900/60 p-3.5">
+                        <p className="text-[11px] text-forest-200">{t.mandi.maxPriceLabel}</p>
+                        <p className="mt-1 text-lg font-extrabold text-white">
+                          {formatINR(Number(heroPrice.max_price), language)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <p className="mt-3 text-[11px] text-forest-100">
+                      {t.mandi.recordedLabel}: {heroPrice.recorded_date} • {t.mandi.sourceLabel}:{' '}
+                      {heroPrice.source}
                     </p>
-                    <p className="text-lg font-bold text-white">Lasalgaon APMC • Onion</p>
+                  </>
+                ) : (
+                  <div className="rounded-2xl border border-white/15 bg-forest-900/50 p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold uppercase tracking-wider text-gold-200">
+                        {t.mandi.landingLiveBadge}
+                      </p>
+                      <FreshnessBadge status="UNAVAILABLE" />
+                    </div>
+                    <p className="mt-2 text-base font-bold text-white">
+                      {t.mandi.landingUnavailableTitle}
+                    </p>
+                    <p className="mt-1 text-xs leading-relaxed text-forest-100">
+                      {t.mandi.landingUnavailableDesc}
+                    </p>
                   </div>
-                  <DemoDataBadge />
-                </div>
+                )}
 
-                <div className="grid grid-cols-3 gap-3">
-                  <div className="rounded-2xl bg-forest-900/60 p-3.5">
-                    <p className="text-[11px] text-forest-200">Min (Demo)</p>
-                    <p className="mt-1 text-lg font-extrabold text-white">₹1,980</p>
+                {livePool ? (
+                  <div className="mt-4 rounded-2xl bg-white/95 p-4 text-slate-900">
+                    <div className="flex items-center justify-between text-xs font-semibold text-forest-800">
+                      <span>{livePool.title}</span>
+                      <span>
+                        {livePool.current_quantity}/{livePool.target_quantity} {livePool.unit}
+                      </span>
+                    </div>
+                    <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-forest-100">
+                      <div
+                        className="h-full rounded-full bg-leaf"
+                        style={{
+                          width: `${Math.min(100, Math.round(Number(livePool.fill_percentage)))}%`,
+                        }}
+                      />
+                    </div>
+                    <p className="mt-2 text-[11px] text-slate-600">
+                      {livePool.member_count} {t.landingExtras.farmersPooled} • {t.landingExtras.targetLabel}{' '}
+                      {formatINR(Number(livePool.target_price_per_unit), language)}/{livePool.unit}
+                    </p>
                   </div>
-                  <div className="rounded-2xl border border-gold/40 bg-forest-900/80 p-3.5">
-                    <p className="text-[11px] text-gold-200">Modal (Demo)</p>
-                    <p className="mt-1 text-lg font-extrabold text-gold">₹2,250</p>
+                ) : (
+                  <div className="mt-4 rounded-2xl bg-white/95 p-4 text-slate-900">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-forest-800">
+                      <span className="inline-flex items-center gap-2">
+                        <span>{t.landingExtras.sampleCollectivePool} {featuredPool.cropName}</span>
+                        <DemoDataBadge />
+                      </span>
+                      <span>
+                        {featuredPool.currentQuantity}/{featuredPool.targetQuantity} {featuredPool.unit}
+                      </span>
+                    </div>
+                    <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-forest-100">
+                      <div
+                        className="h-full rounded-full bg-leaf"
+                        style={{
+                          width: `${Math.round(
+                            (featuredPool.currentQuantity / featuredPool.targetQuantity) * 100
+                          )}%`,
+                        }}
+                      />
+                    </div>
+                    <p className="mt-2 text-[11px] text-slate-600">
+                      {featuredPool.memberCount} {t.landingExtras.farmersPooled} • {t.landingExtras.targetLabel}{' '}
+                      {formatINR(featuredPool.targetPricePerUnit, language)}/{featuredPool.unit}
+                    </p>
                   </div>
-                  <div className="rounded-2xl bg-forest-900/60 p-3.5">
-                    <p className="text-[11px] text-forest-200">Max (Demo)</p>
-                    <p className="mt-1 text-lg font-extrabold text-white">₹2,480</p>
-                  </div>
-                </div>
-
-                <div className="mt-4 rounded-2xl bg-white/95 p-4 text-slate-900">
-                  <div className="flex items-center justify-between text-xs font-semibold text-forest-800">
-                    <span>Active Demo Pool: {featuredPool.cropName}</span>
-                    <span>
-                      {featuredPool.currentQuantity}/{featuredPool.targetQuantity} {featuredPool.unit}
-                    </span>
-                  </div>
-                  <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-forest-100">
-                    <div
-                      className="h-full rounded-full bg-leaf"
-                      style={{
-                        width: `${Math.round(
-                          (featuredPool.currentQuantity / featuredPool.targetQuantity) * 100
-                        )}%`,
-                      }}
-                    />
-                  </div>
-                  <p className="mt-2 text-[11px] text-slate-600">
-                    {featuredPool.memberCount} farmers pooled • Target {formatINR(featuredPool.targetPricePerUnit)}/{featuredPool.unit} (DEMO DATA)
-                  </p>
-                </div>
+                )}
               </div>
             </div>
           </div>
@@ -138,7 +228,7 @@ export const LandingPage: React.FC = () => {
         <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
           <div className="mx-auto max-w-3xl text-center">
             <span className="text-xs font-bold uppercase tracking-widest text-leaf-600">
-              Agrimart Platform
+              {t.landingExtras.platformLabel}
             </span>
             <h2 className="mt-2 text-2xl font-extrabold text-forest-900 sm:text-3xl">
               {t.landing.introTitle}
@@ -189,7 +279,7 @@ export const LandingPage: React.FC = () => {
               </ul>
               <div className="mt-6">
                 <Link to={farmerTarget} className="mm-btn-primary">
-                  {isAuthenticated && user?.role === 'farmer' ? t.nav.dashboard : 'Register as Farmer'}
+                  {isAuthenticated && user?.role === 'farmer' ? t.nav.dashboard : t.landingExtras.registerAsFarmer}
                 </Link>
               </div>
             </div>
@@ -213,7 +303,7 @@ export const LandingPage: React.FC = () => {
               </ul>
               <div className="mt-6">
                 <Link to={buyerTarget} className="mm-btn-gold">
-                  {isAuthenticated && user?.role === 'buyer' ? t.nav.dashboard : 'Register as Buyer'}
+                  {isAuthenticated && user?.role === 'buyer' ? t.nav.dashboard : t.landingExtras.registerAsBuyer}
                 </Link>
               </div>
             </div>
@@ -234,7 +324,7 @@ export const LandingPage: React.FC = () => {
                 <p className="mt-1.5 text-sm text-slate-600">{t.landing.marketPreviewDesc}</p>
               </div>
               <Link to={marketplaceTarget} className="mm-btn-secondary">
-                <span>{isAuthenticated ? 'Open Full Marketplace' : 'Sign In for Marketplace'}</span>
+                <span>{isAuthenticated ? t.landingExtras.openFullMarketplace : t.landingExtras.signInForMarketplace}</span>
                 <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
@@ -245,7 +335,7 @@ export const LandingPage: React.FC = () => {
                   <div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="rounded-lg bg-forest-50 px-2.5 py-1 text-xs font-bold text-forest">
-                        {crop.category} • Grade {crop.qualityGrade}
+                        {crop.category} • {t.landingExtras.gradeLabel} {crop.qualityGrade}
                       </span>
                       <DemoDataBadge />
                     </div>
@@ -261,13 +351,13 @@ export const LandingPage: React.FC = () => {
 
                   <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4">
                     <div>
-                      <p className="text-xs text-slate-500">Min Ask (Demo)</p>
+                      <p className="text-xs text-slate-500">{t.landingExtras.minAskDemo}</p>
                       <p className="text-base font-extrabold text-forest">
-                        {formatINR(crop.minPricePerUnit)} / {crop.unit}
+                        {formatINR(crop.minPricePerUnit, language)} / {crop.unit}
                       </p>
                     </div>
                     <div className="text-right">
-                      <p className="text-xs text-slate-500">Available</p>
+                      <p className="text-xs text-slate-500">{t.landingExtras.availableLabel}</p>
                       <p className="text-sm font-bold text-slate-800">
                         {crop.quantity} {crop.unit}
                       </p>
@@ -297,7 +387,7 @@ export const LandingPage: React.FC = () => {
                 </p>
                 <div className="mt-4">
                   <Link to={farmerTarget} className="mm-btn-secondary">
-                    {isAuthenticated && user?.role === 'farmer' ? 'Open Group Selling' : 'Join to Pool Crops'}
+                    {isAuthenticated && user?.role === 'farmer' ? t.landingExtras.openGroupSelling : t.landingExtras.joinToPoolCrops}
                   </Link>
                 </div>
               </div>
@@ -318,18 +408,25 @@ export const LandingPage: React.FC = () => {
                     to={isAuthenticated && user?.role === 'farmer' ? ROUTES.FARMER.ASSISTANT : farmerTarget}
                     className="mm-btn-gold"
                   >
-                    {isAuthenticated && user?.role === 'farmer' ? 'Open Kisan Sahayak' : 'Join to Use Kisan Sahayak'}
+                    {isAuthenticated && user?.role === 'farmer' ? t.landingExtras.openKisanSahayak : t.landingExtras.joinToUseKisanSahayak}
                   </Link>
                 </div>
               </div>
             </div>
 
             <div className="lg:col-span-7">
-              <div className="mb-3 flex items-center gap-2 text-sm font-bold text-forest-900">
-                <TrendingUp className="h-4 w-4 text-leaf-600" />
-                <span>Mandi Price Intelligence Preview</span>
+              <div className="mb-3 flex items-center justify-between gap-2 text-sm font-bold text-forest-900">
+                <span className="inline-flex items-center gap-2">
+                  <TrendingUp className="h-4 w-4 text-leaf-600" />
+                  <span>{t.mandi.landingLiveBadge}</span>
+                </span>
+                {isAuthenticated && user?.role === 'farmer' && (
+                  <Link to={ROUTES.FARMER.PRICES} className="text-xs font-bold text-forest hover:underline">
+                    {t.mandi.landingOpenPricesBtn} →
+                  </Link>
+                )}
               </div>
-              <MandiPriceTrendChart data={demoMandiPriceTrend} />
+              <MandiPriceTrendChart data={mandiSummary?.trend ?? []} />
             </div>
           </div>
         </section>
@@ -341,13 +438,13 @@ export const LandingPage: React.FC = () => {
             <p className="mt-3 text-sm text-forest-100 sm:text-base">{t.landing.finalCtaDesc}</p>
             <div className="mt-7 flex flex-wrap justify-center gap-3">
               <Link to={farmerTarget} className="mm-btn-gold">
-                {isAuthenticated && user?.role === 'farmer' ? t.nav.dashboard : 'Register as Farmer'}
+                {isAuthenticated && user?.role === 'farmer' ? t.nav.dashboard : t.landingExtras.registerAsFarmer}
               </Link>
               <Link
                 to={buyerTarget}
                 className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-leaf px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-600"
               >
-                {isAuthenticated && user?.role === 'buyer' ? t.nav.dashboard : 'Register as Buyer'}
+                {isAuthenticated && user?.role === 'buyer' ? t.nav.dashboard : t.landingExtras.registerAsBuyer}
               </Link>
               <Link
                 to={isAuthenticated && user ? getRoleDashboardPath(user.role) : ROUTES.PUBLIC.LOGIN}

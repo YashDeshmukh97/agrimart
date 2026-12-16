@@ -615,3 +615,89 @@ def test_dotenv_settings_precedence_and_secret_guard(tmp_path, monkeypatch):
             APP_ENV="production",
             JWT_SECRET_KEY="replace-with-short-placeholder-32chars",
         )
+
+
+def test_csv_upload_body_limit_allows_up_to_2mb_and_blocks_oversized(
+    client: TestClient, db_session: Session
+):
+    from app.core.security_middleware import _max_request_body_bytes
+
+    assert _max_request_body_bytes("/api/v1/admin/mandi-prices/import-csv", "POST") > settings.MAX_REQUEST_BODY_BYTES
+    assert _max_request_body_bytes("/api/v1/crops", "POST") == settings.MAX_REQUEST_BODY_BYTES
+
+    admin_phone = "9899900011"
+    admin_user = User(
+        full_name="CSV Admin",
+        phone=admin_phone,
+        password_hash=hash_password("StrongAdmin@123"),
+        role="admin",
+        preferred_language="en",
+        state="Maharashtra",
+        district="Pune",
+        verification_status="verified",
+        is_active=True,
+    )
+    db_session.add(admin_user)
+    db_session.commit()
+
+    login_res = client.post(
+        "/api/v1/auth/login",
+        json={"identifier": admin_phone, "password": "StrongAdmin@123"},
+    )
+    assert login_res.status_code == 200
+    admin_headers = {"Authorization": f"Bearer {login_res.json()['access_token']}"}
+
+    # 1.2 MB CSV (> 1 MB default body limit, < 2 MB CSV limit) must pass middleware
+    header = b"mandi_name,state,district,crop_name,category,min_price,max_price,modal_price,recorded_date\n"
+    row = b"Nashik APMC,Maharashtra,Nashik,Onion,Vegetables,1800,2400,2100,2026-12-01\n"
+    csv_1_2mb = header + (row * 16_000)
+    assert len(csv_1_2mb) > settings.MAX_REQUEST_BODY_BYTES
+    assert len(csv_1_2mb) < settings.MAX_CSV_UPLOAD_BYTES
+
+    res_ok = client.post(
+        "/api/v1/admin/mandi-prices/import-csv",
+        headers=admin_headers,
+        files={"file": ("mandi_1_2mb.csv", csv_1_2mb, "text/csv")},
+        data={"dry_run": "true"},
+    )
+    assert res_ok.status_code == 200, res_ok.text
+
+    # > 2 MB CSV must return 413 PAYLOAD_TOO_LARGE
+    csv_oversized = header + (row * 30_000)
+    assert len(csv_oversized) > settings.MAX_CSV_UPLOAD_BYTES
+    res_big = client.post(
+        "/api/v1/admin/mandi-prices/import-csv",
+        headers=admin_headers,
+        files={"file": ("mandi_oversized.csv", csv_oversized, "text/csv")},
+        data={"dry_run": "true"},
+    )
+    assert res_big.status_code == 413
+    assert res_big.json()["code"] == "PAYLOAD_TOO_LARGE"
+
+
+def test_password_change_rate_limiting(client: TestClient, monkeypatch):
+    from app.core.security_middleware import clear_rate_limit_buckets
+
+    tokens = _register_user(client, "9811111199", password="OldPassword@123")
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", True)
+    monkeypatch.setattr(settings, "RATE_LIMIT_PASSWORD_CHANGE_PER_MINUTE", 2)
+    clear_rate_limit_buckets()
+    try:
+        for _ in range(2):
+            res = client.put(
+                "/api/v1/profile/password",
+                headers=headers,
+                json={"current_password": "WrongPassword@1", "new_password": "NewPassword@123"},
+            )
+            assert res.status_code == 400
+        throttled = client.put(
+            "/api/v1/profile/password",
+            headers=headers,
+            json={"current_password": "WrongPassword@1", "new_password": "NewPassword@123"},
+        )
+        assert throttled.status_code == 429
+        assert throttled.json()["code"] == "RATE_LIMIT_EXCEEDED"
+    finally:
+        clear_rate_limit_buckets()

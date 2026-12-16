@@ -22,6 +22,7 @@ from app.models.logistics import (
     TransporterProfile,
 )
 from app.models.order import Order, OrderHistory
+from app.models.pool import GroupOrderAllocation, GroupPool
 from app.models.system import Notification
 from app.models.user import User
 from app.schemas.common import PaginatedResponse
@@ -346,7 +347,8 @@ def _load_hydrated_delivery_or_404(db: Session, delivery_id: UUID) -> Delivery:
     delivery = db.scalar(
         select(Delivery)
         .options(
-            joinedload(Delivery.order),
+            joinedload(Delivery.order).joinedload(Order.pool),
+            joinedload(Delivery.order).joinedload(Order.allocations),
             joinedload(Delivery.farmer),
             joinedload(Delivery.buyer),
             joinedload(Delivery.transporter).joinedload(User.transporter_profile),
@@ -613,27 +615,68 @@ def create_delivery_for_order(
 
     farmer_user = db.get(User, order.farmer_id) if order.farmer_id else None
     crop_row = db.get(CropListing, order.listing_id) if order.listing_id else None
-    if farmer_user is None and crop_row is None:
+    pool_row = db.get(GroupPool, order.pool_id) if order.pool_id else None
+    pool_allocs: list[GroupOrderAllocation] = []
+
+    if farmer_user is not None or crop_row is not None:
+        pickup_district = (crop_row.district if crop_row else None) or (
+            farmer_user.district if farmer_user else order.delivery_district
+        )
+        pickup_state = (crop_row.state if crop_row else None) or (
+            farmer_user.state if farmer_user else order.delivery_state
+        )
+        pickup_locality = farmer_user.village_or_city if farmer_user else None
+        pickup_line = _clean_text(farmer_user.address if farmer_user else None) or (
+            f"{pickup_locality}, {pickup_district}, {pickup_state}"
+            if pickup_locality
+            else f"{pickup_district}, {pickup_state}"
+        )
+        pickup_snapshot: dict[str, Any] = {
+            "contact_name": farmer_user.full_name if farmer_user else "Verified Farm Dispatch",
+            "address_line": pickup_line,
+            "locality": pickup_locality,
+            "district": pickup_district,
+            "state": pickup_state,
+            "is_multi_origin": False,
+            "origin_districts": [],
+        }
+    elif pool_row is not None:
+        pool_allocs = list(
+            db.scalars(
+                select(GroupOrderAllocation)
+                .options(joinedload(GroupOrderAllocation.farmer))
+                .where(GroupOrderAllocation.order_id == order.id)
+            ).all()
+        )
+        origin_districts = sorted(
+            {
+                f"{a.farmer.district}, {a.farmer.state}"
+                for a in pool_allocs
+                if a.farmer is not None
+            }
+        )
+        origin_text = "; ".join(origin_districts) if origin_districts else f"{pool_row.district}, {pool_row.state}"
+        pickup_district = pool_row.district
+        pickup_state = pool_row.state
+        pickup_locality = pool_row.title
+        pickup_snapshot = {
+            "contact_name": f"Collective Pool: {pool_row.title}",
+            "address_line": (
+                f"Multi-origin collective pool pickup across {len(pool_allocs) or 1} "
+                f"participating farm(s) ({origin_text}). Coordinate origin pickups with organizer."
+            ),
+            "locality": pool_row.title,
+            "district": pool_row.district,
+            "state": pool_row.state,
+            "is_multi_origin": True,
+            "origin_districts": origin_districts,
+        }
+    else:
         raise AppException(
             detail="Order has no verifiable farmer pickup location.",
             code="PICKUP_LOCATION_UNAVAILABLE",
             status_code=status.HTTP_409_CONFLICT,
         )
-
-    pickup_district = (crop_row.district if crop_row else None) or (farmer_user.district if farmer_user else order.delivery_district)
-    pickup_state = (crop_row.state if crop_row else None) or (farmer_user.state if farmer_user else order.delivery_state)
-    pickup_locality = farmer_user.village_or_city if farmer_user else None
-    pickup_line = (
-        _clean_text(farmer_user.address if farmer_user else None)
-        or (f"{pickup_locality}, {pickup_district}, {pickup_state}" if pickup_locality else f"{pickup_district}, {pickup_state}")
-    )
-    pickup_snapshot = {
-        "contact_name": farmer_user.full_name if farmer_user else "Verified Farm Dispatch",
-        "address_line": pickup_line,
-        "locality": pickup_locality,
-        "district": pickup_district,
-        "state": pickup_state,
-    }
 
     delivery_snapshot: dict[str, Any] | None = None
     instructions = _clean_text(payload.delivery_instructions) or order.logistics_notes
@@ -771,20 +814,56 @@ def create_delivery_for_order(
             note=instructions or "Buyer requested transporter-assisted delivery.",
         )
 
-    _create_notification_once(
-        db,
-        user_id=order.farmer_id,
-        notif_type="delivery_requested",
-        title=f"Delivery arranged for {order.order_number}",
-        message=(
-            f"{buyer.full_name} created a {payload.delivery_method.replace('_', ' ')} "
-            f"request ({del_ref}) for {order.crop_name}."
-        ),
-        reference_id=delivery.id,
-    )
+    if order.farmer_id is not None:
+        _create_notification_once(
+            db,
+            user_id=order.farmer_id,
+            notif_type="delivery_requested",
+            title=f"Delivery arranged for {order.order_number}",
+            message=(
+                f"{buyer.full_name} created a {payload.delivery_method.replace('_', ' ')} "
+                f"request ({del_ref}) for {order.crop_name}."
+            ),
+            reference_id=delivery.id,
+        )
+    elif pool_row is not None:
+        recipients = {pool_row.creator_id} | {a.farmer_id for a in pool_allocs}
+        for uid in recipients:
+            _create_notification_once(
+                db,
+                user_id=uid,
+                notif_type="delivery_requested",
+                title=f"Collective delivery arranged for {order.order_number}",
+                message=(
+                    f"{buyer.full_name} created a {payload.delivery_method.replace('_', ' ')} "
+                    f"request ({del_ref}) for collective pool order {order.order_number}."
+                ),
+                reference_id=delivery.id,
+            )
 
     db.commit()
     return _to_delivery_detail(_load_hydrated_delivery_or_404(db, delivery.id), current_user=buyer)
+
+
+def _farmer_can_view_delivery(delivery: Delivery, user_id: UUID) -> bool:
+    if delivery.farmer_id == user_id:
+        return True
+    order = delivery.order
+    if order is None or order.pool_id is None:
+        return False
+    if order.pool is not None and order.pool.creator_id == user_id:
+        return True
+    return any(a.farmer_id == user_id for a in (order.allocations or []))
+
+
+def _farmer_can_manage_delivery(db: Session, order: Order, delivery: Delivery, user_id: UUID) -> bool:
+    if delivery.farmer_id == user_id:
+        return True
+    if order.pool_id is not None:
+        pool = db.get(GroupPool, order.pool_id)
+        if pool is not None and pool.creator_id == user_id:
+            return True
+    return False
 
 
 def _assert_delivery_access(delivery: Delivery, user: User) -> None:
@@ -792,7 +871,7 @@ def _assert_delivery_access(delivery: Delivery, user: User) -> None:
         return
     if user.role == "buyer" and delivery.buyer_id == user.id:
         return
-    if user.role == "farmer" and delivery.farmer_id == user.id:
+    if user.role == "farmer" and _farmer_can_view_delivery(delivery, user.id):
         return
     if user.role == "transporter" and delivery.transporter_id == user.id:
         return
@@ -1108,7 +1187,7 @@ def update_delivery_schedule(
     is_authorized = (
         actor.role == "admin"
         or (actor.role == "buyer" and delivery.buyer_id == actor.id)
-        or (actor.role == "farmer" and delivery.farmer_id == actor.id)
+        or (actor.role == "farmer" and _farmer_can_manage_delivery(db, order, delivery, actor.id))
         or (actor.role == "transporter" and delivery.transporter_id == actor.id)
     )
     if not is_authorized:
@@ -1179,9 +1258,19 @@ def list_farmer_deliveries(
     page: int = 1,
     page_size: int = 12,
 ) -> PaginatedResponse[DeliverySummaryResponse]:
+    alloc_order_ids = select(GroupOrderAllocation.order_id).where(
+        GroupOrderAllocation.farmer_id == farmer.id
+    )
+    creator_pool_ids = select(GroupPool.id).where(GroupPool.creator_id == farmer.id)
     return _list_deliveries_filtered(
         db,
-        conditions=[Delivery.farmer_id == farmer.id],
+        conditions=[
+            or_(
+                Delivery.farmer_id == farmer.id,
+                Order.id.in_(alloc_order_ids),
+                Order.pool_id.in_(creator_pool_ids),
+            )
+        ],
         viewer_role="farmer",
         status_filter=status_filter,
         method_filter=method_filter,
@@ -1200,7 +1289,7 @@ def mark_delivery_ready_by_farmer(
 ) -> DeliveryDetailResponse:
     order, delivery, _ = _lock_order_and_delivery_by_id(db, delivery_id)
 
-    if delivery.farmer_id != farmer.id:
+    if not _farmer_can_manage_delivery(db, order, delivery, farmer.id):
         raise AppException("Forbidden.", "FORBIDDEN", status.HTTP_403_FORBIDDEN)
 
     allowed = (
@@ -1269,7 +1358,7 @@ def record_farmer_handover(
 ) -> DeliveryDetailResponse:
     order, delivery, _ = _lock_order_and_delivery_by_id(db, delivery_id)
 
-    if delivery.farmer_id != farmer.id:
+    if not _farmer_can_manage_delivery(db, order, delivery, farmer.id):
         raise AppException("Forbidden.", "FORBIDDEN", status.HTTP_403_FORBIDDEN)
 
     if delivery.status != "ready_for_pickup":
