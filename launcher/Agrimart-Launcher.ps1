@@ -674,7 +674,7 @@ function Show-ApplicationStatus {
     } elseif ($geminiKeySet) {
         "Configured (API key present; live Gemini connectivity verified on chat)"
     } else {
-        "Unavailable (HTTP 503 until GEMINI_API_KEY is configured in root .env)"
+        "Rule-based fallback active (set GEMINI_API_KEY in root .env for live Gemini AI)"
     }
 
     Write-Host ""
@@ -708,6 +708,63 @@ function Show-ApplicationStatus {
     Write-Host "========================================" -ForegroundColor Cyan
 }
 
+function Get-LatestSourceWriteTimeUtc {
+    param(
+        [string]$DirectoryPath,
+        [string[]]$ExcludedDirs
+    )
+
+    $latest = [datetime]::MinValue
+    if (-not (Test-Path $DirectoryPath)) {
+        return $latest
+    }
+
+    $excludeRegex = ($ExcludedDirs | ForEach-Object { [regex]::Escape($_) }) -join "|"
+    $items = Get-ChildItem -Path $DirectoryPath -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
+        [string]::IsNullOrEmpty($excludeRegex) -or ($_.FullName -notmatch "[\\/]($excludeRegex)([\\/]|$)")
+    }
+    foreach ($f in $items) {
+        if ($f.LastWriteTimeUtc -gt $latest) {
+            $latest = $f.LastWriteTimeUtc
+        }
+    }
+    return $latest
+}
+
+function Get-StaleComposeAppServices {
+    param(
+        [string]$ComposePath
+    )
+
+    $targets = @(
+        @{ Service = "backend"; Image = "agrimart-backend:latest"; Dir = (Join-Path $script:RepoRoot "backend"); Exclude = @(".venv", "venv", "__pycache__", ".pytest_cache", "uploads") },
+        @{ Service = "frontend"; Image = "agrimart-frontend:latest"; Dir = (Join-Path $script:RepoRoot "frontend"); Exclude = @("node_modules", "dist", ".vite") }
+    )
+
+    $composeWriteUtc = if (Test-Path $ComposePath) { (Get-Item $ComposePath).LastWriteTimeUtc } else { [datetime]::MinValue }
+    $stale = @()
+
+    foreach ($t in $targets) {
+        $createdRaw = & docker image inspect $t.Image --format "{{.Created}}" 2>$null
+        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($createdRaw)) {
+            $stale += $t.Service
+            continue
+        }
+        try {
+            $imgCreatedUtc = ([datetimeoffset]::Parse("$createdRaw".Trim())).UtcDateTime
+        } catch {
+            $stale += $t.Service
+            continue
+        }
+        $latestSrcUtc = Get-LatestSourceWriteTimeUtc -DirectoryPath $t.Dir -ExcludedDirs $t.Exclude
+        if ($latestSrcUtc -gt $imgCreatedUtc -or $composeWriteUtc -gt $imgCreatedUtc) {
+            $stale += $t.Service
+        }
+    }
+
+    return $stale
+}
+
 function Invoke-LaunchAgrimart {
     param(
         [PSCustomObject]$Config,
@@ -731,8 +788,7 @@ function Invoke-LaunchAgrimart {
     $envSummary = Read-DotEnvSummary
     if (-not $envSummary.GeminiApiKeySet) {
         Write-Host "[WARN] GEMINI_API_KEY is not configured in root .env (status: MISSING)." -ForegroundColor Yellow
-        Write-Host "  Marketplace, bidding, orders, and logistics will run normally, but Kisan Sahayak AI will return HTTP 503." -ForegroundColor Yellow
-        Write-Host "  To enable Kisan Sahayak, set GEMINI_API_KEY in root .env locally (never paste API keys into chat)." -ForegroundColor Yellow
+        Write-Host "  Kisan Sahayak will use deterministic rule-based fallback until GEMINI_API_KEY is set in root .env." -ForegroundColor Yellow
     } else {
         Write-Host ("[OK] GEMINI_API_KEY is configured (status: SET, model: {0})." -f $envSummary.GeminiModel) -ForegroundColor Green
     }
@@ -758,11 +814,12 @@ function Invoke-LaunchAgrimart {
         return 1
     }
 
+    [string[]]$staleServices = if ($Rebuild.IsPresent) { @("backend", "frontend") } else { @(Get-StaleComposeAppServices -ComposePath $ComposePath | Where-Object { -not [string]::IsNullOrWhiteSpace("$_") }) }
     $currentSvc = Get-ComposeServiceState -ComposePath $ComposePath
-    if (-not $Rebuild -and $currentSvc["postgres"] -eq "Healthy" -and $currentSvc["redis"] -eq "Healthy" -and $currentSvc["backend"] -eq "Healthy" -and $currentSvc["frontend"] -eq "Healthy") {
+    if (@($staleServices).Count -eq 0 -and $currentSvc["postgres"] -eq "Healthy" -and $currentSvc["redis"] -eq "Healthy" -and $currentSvc["backend"] -eq "Healthy" -and $currentSvc["frontend"] -eq "Healthy") {
         $probeReady = Invoke-LocalHttpProbe -Url $Config.proxyReadyUrl
         if ($probeReady.Ok) {
-            Write-Host "Agrimart is already running and healthy." -ForegroundColor Green
+            Write-Host "Agrimart is already running and healthy with up-to-date images." -ForegroundColor Green
             Show-ApplicationStatus -Config $Config -ComposePath $ComposePath
             return 0
         }
@@ -772,18 +829,17 @@ function Invoke-LaunchAgrimart {
     try {
         $prev = $ErrorActionPreference
         $ErrorActionPreference = "Continue"
-        $needBuild = $Rebuild.IsPresent
-        if (-not $needBuild) {
-            & docker image inspect agrimart-backend:latest agrimart-frontend:latest *> $null
-            if ($LASTEXITCODE -ne 0) {
-                $needBuild = $true
-            }
-        }
+        $needBuild = (@($staleServices).Count -gt 0)
 
-        Write-LauncherLog "Launching Compose stack (ComposeFile=$ComposePath, Build=$needBuild)."
+        Write-LauncherLog ("Launching Compose stack (ComposeFile={0}, Build={1}, StaleServices={2})." -f $ComposePath, $needBuild, ($staleServices -join ","))
         if ($needBuild) {
-            Write-Host "Building images (if needed) and starting Agrimart containers..." -ForegroundColor Cyan
-            $upOut = & docker compose -f $ComposePath up -d --build 2>&1
+            Write-Host ("Rebuilding updated service(s): {0}..." -f ($staleServices -join ", ")) -ForegroundColor Cyan
+            $upOut = & docker compose -f $ComposePath up -d --build --no-deps $staleServices 2>&1
+            if ($LASTEXITCODE -eq 0) {
+                # Ensure postgres/redis/other services are also started if currently stopped.
+                $upOut2 = & docker compose -f $ComposePath up -d 2>&1
+                $upOut = @($upOut) + @($upOut2)
+            }
         } else {
             Write-Host "Starting Agrimart containers..." -ForegroundColor Cyan
             $upOut = & docker compose -f $ComposePath up -d 2>&1

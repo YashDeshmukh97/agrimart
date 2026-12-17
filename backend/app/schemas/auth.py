@@ -11,7 +11,7 @@ class RegisterRequest(BaseModel):
     phone: str = Field(min_length=10, max_length=15)
     email: EmailStr | None = None
     password: str = Field(min_length=8, max_length=128)
-    role: Literal["farmer", "buyer"]
+    role: Literal["farmer", "buyer", "transporter"]
     preferred_language: Literal["en", "hi", "mr"] = "en"
     state: str = Field(min_length=2, max_length=80)
     district: str = Field(min_length=2, max_length=80)

@@ -28,7 +28,6 @@ import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { ROLE_NAV_ITEMS, ROUTES } from '../../routes/routeConfig';
 import { NavItem, UserRole } from '../../types';
-import { formatStatusLabel } from '../../utils/formatters';
 import { LanguageSwitcher } from '../ui/LanguageSwitcher';
 
 const ICONS: Record<NavItem['iconName'], React.ComponentType<{ className?: string }>> = {
@@ -60,7 +59,7 @@ interface SidebarProps {
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({ role, mobileOpen, onCloseMobile }) => {
-  const { t, language } = useLanguage();
+  const { t } = useLanguage();
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const navItems = ROLE_NAV_ITEMS[role];
@@ -90,7 +89,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ role, mobileOpen, onCloseMobil
           <p className="mt-0.5 truncate text-sm font-bold">{user?.full_name ?? roleTitle}</p>
           {user && (
             <p className="mt-1 text-[11px] text-forest-200">
-              {user.district}, {user.state} • {formatStatusLabel(user.verification_status, language)}
+              {user.district}, {user.state}
             </p>
           )}
         </div>

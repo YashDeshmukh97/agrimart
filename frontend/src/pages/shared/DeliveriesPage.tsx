@@ -11,13 +11,16 @@ import {
   updateTransporterAvailability,
 } from '../../api/logistics';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
+import { OrderDeliveryStepper } from '../../components/orders/OrderDeliveryStepper';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { FilterPanel } from '../../components/ui/FilterPanel';
+import { LiveSyncPill } from '../../components/ui/LiveSyncPill';
 import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { SearchBar } from '../../components/ui/SearchBar';
 import { useLanguage } from '../../context/LanguageContext';
 import { useToast } from '../../context/ToastContext';
+import { useLivePolling } from '../../hooks/useLivePolling';
 import {
   getBuyerDeliveryDetailPath,
   getFarmerDeliveryDetailPath,
@@ -45,9 +48,11 @@ export const DeliveriesPage: React.FC<DeliveriesPageProps> = ({ role }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadDeliveries = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const loadDeliveries = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const params = {
         status: statusFilter !== 'all' ? statusFilter : undefined,
@@ -71,15 +76,24 @@ export const DeliveriesPage: React.FC<DeliveriesPageProps> = ({ role }) => {
         }
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to load deliveries.');
+      if (!silent) {
+        setError(err instanceof ApiError ? err.message : 'Unable to load deliveries.');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, [page, role, search, statusFilter]);
 
+  const { lastUpdatedAt, isSyncing, markSynced } = useLivePolling(
+    () => loadDeliveries(true),
+    { intervalMs: 20000, enabled: true }
+  );
+
   useEffect(() => {
-    void loadDeliveries();
-  }, [loadDeliveries]);
+    void loadDeliveries(false).then(() => markSynced());
+  }, [loadDeliveries, markSynced]);
 
   const handleAvailabilityChange = async (next: TransporterAvailability) => {
     const prevAvailability = availability;
@@ -172,9 +186,12 @@ export const DeliveriesPage: React.FC<DeliveriesPageProps> = ({ role }) => {
               placeholder={t.logistics.searchPlaceholder}
             />
           </div>
-          <p className="text-xs font-semibold text-slate-600">
-            {deliveries.length} / {total}
-          </p>
+          <div className="flex items-center gap-3">
+            <LiveSyncPill lastUpdatedAt={lastUpdatedAt} isSyncing={isSyncing} />
+            <p className="text-xs font-semibold text-slate-600">
+              {deliveries.length} / {total}
+            </p>
+          </div>
         </div>
 
         <FilterPanel
@@ -273,6 +290,15 @@ export const DeliveriesPage: React.FC<DeliveriesPageProps> = ({ role }) => {
                           Pickup: {new Date(del.scheduled_pickup_at).toLocaleString('en-IN')}
                         </p>
                       )}
+                    </div>
+
+                    <div className="rounded-xl border border-forest-100 bg-white px-2.5 py-2">
+                      <OrderDeliveryStepper
+                        deliveryStatus={del.status}
+                        hasTransporter={Boolean(del.transporter)}
+                        paymentStatus="paid"
+                        compact
+                      />
                     </div>
                   </div>
 

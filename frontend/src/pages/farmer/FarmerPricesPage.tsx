@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   Bell,
@@ -219,6 +219,52 @@ export const FarmerPricesPage: React.FC = () => {
     }
   };
 
+  const movementByRowId = useMemo(() => {
+    const map = new Map<string, number | null>();
+    const grouped = new Map<string, MandiPriceItem[]>();
+    for (const item of prices) {
+      const key = `${item.crop_name.toLowerCase()}::${item.mandi_name.toLowerCase()}`;
+      const list = grouped.get(key) ?? [];
+      list.push(item);
+      grouped.set(key, list);
+    }
+    for (const list of grouped.values()) {
+      const sorted = [...list].sort((a, b) => a.recorded_date.localeCompare(b.recorded_date));
+      for (let i = 0; i < sorted.length; i++) {
+        if (i === 0) {
+          map.set(sorted[i].id, null);
+        } else {
+          const prev = Number(sorted[i - 1].modal_price);
+          const curr = Number(sorted[i].modal_price);
+          if (prev > 0 && Number.isFinite(curr)) {
+            map.set(sorted[i].id, ((curr - prev) / prev) * 100);
+          } else {
+            map.set(sorted[i].id, null);
+          }
+        }
+      }
+    }
+    // Fallback to summary.trend if only 1 row is on the current page for a crop
+    const trendPoints = summary?.trend ?? [];
+    if (trendPoints.length >= 2) {
+      for (const item of prices) {
+        if (map.get(item.id) !== null) continue;
+        const matching = trendPoints.filter(
+          (tp) => tp.crop_name.toLowerCase() === item.crop_name.toLowerCase()
+        );
+        const idx = matching.findIndex((tp) => tp.recorded_date === item.recorded_date);
+        if (idx > 0) {
+          const prev = Number(matching[idx - 1].modal_price);
+          const curr = Number(matching[idx].modal_price);
+          if (prev > 0 && Number.isFinite(curr)) {
+            map.set(item.id, ((curr - prev) / prev) * 100);
+          }
+        }
+      }
+    }
+    return map;
+  }, [prices, summary?.trend]);
+
   const columns: TableColumn<MandiPriceItem>[] = [
     {
       key: 'recorded_date',
@@ -246,12 +292,22 @@ export const FarmerPricesPage: React.FC = () => {
       key: 'crop',
       header: t.mandi.cropFilterLabel,
       render: (row) => (
-        <div>
-          <p className="font-bold text-slate-900">{row.crop_name}</p>
+        <button
+          type="button"
+          onClick={() => {
+            setCropFilter(row.crop_name);
+            setPage(1);
+          }}
+          title={t.mandi.selectCropHint}
+          className="text-left group"
+        >
+          <p className="font-bold text-slate-900 group-hover:text-forest group-hover:underline">
+            {row.crop_name}
+          </p>
           <p className="text-xs text-slate-500">
             {row.variety} • {row.unit}
           </p>
-        </div>
+        </button>
       ),
     },
     {
@@ -273,6 +329,40 @@ export const FarmerPricesPage: React.FC = () => {
       header: t.mandi.maxPriceLabel,
       align: 'right',
       render: (row) => formatINR(Number(row.max_price)),
+    },
+    {
+      key: 'movement',
+      header: t.mandi.movementLabel,
+      align: 'right',
+      render: (row) => {
+        const pct = movementByRowId.get(row.id) ?? null;
+        if (pct === null) {
+          return (
+            <span className="inline-flex rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-500">
+              {t.mandi.noMovement}
+            </span>
+          );
+        }
+        if (pct > 0.05) {
+          return (
+            <span className="inline-flex rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+              ↑ +{pct.toFixed(1)}%
+            </span>
+          );
+        }
+        if (pct < -0.05) {
+          return (
+            <span className="inline-flex rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-bold text-red-700">
+              ↓ {pct.toFixed(1)}%
+            </span>
+          );
+        }
+        return (
+          <span className="inline-flex rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+            {t.mandi.noMovement}
+          </span>
+        );
+      },
     },
     {
       key: 'freshness',
@@ -349,9 +439,12 @@ export const FarmerPricesPage: React.FC = () => {
           </div>
 
           {/* Real Charts (never invent sample data when DB is empty) */}
-          <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-            <MandiPriceTrendChart data={summary?.trend ?? []} />
-            <MandiComparisonBarChart data={summary?.comparison ?? []} />
+          <div className="space-y-2">
+            <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+              <MandiPriceTrendChart data={summary?.trend ?? []} />
+              <MandiComparisonBarChart data={summary?.comparison ?? []} />
+            </div>
+            <p className="text-[11px] text-slate-500">{t.mandi.storedRecordsNote}</p>
           </div>
 
           {/* Search & Practical Filter Toolbar */}

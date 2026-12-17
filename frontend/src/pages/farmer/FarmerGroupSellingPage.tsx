@@ -42,6 +42,7 @@ import {
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { DemoDataBadge } from '../../components/ui/DemoDataBadge';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { LiveSyncPill } from '../../components/ui/LiveSyncPill';
 import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
 import { Modal } from '../../components/ui/Modal';
 import { PageHeader } from '../../components/ui/PageHeader';
@@ -50,6 +51,7 @@ import { StatCard } from '../../components/ui/StatCard';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useToast } from '../../context/ToastContext';
+import { useLivePolling } from '../../hooks/useLivePolling';
 import { getFarmerOrderDetailPath, ROUTES } from '../../routes/routeConfig';
 import { CropQualityGrade } from '../../types';
 import { formatINR, formatStatusLabel, getStatusBadgeStyle } from '../../utils/formatters';
@@ -123,9 +125,11 @@ export const FarmerGroupSellingPage: React.FC = () => {
     initial_contribution_quantity: '',
   });
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const loadData = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const [cropsRes, allocsRes] = await Promise.all([
         getMyCrops({ status: 'active', page_size: 50 }).catch(() => ({ items: [] as CropListing[] })),
@@ -165,15 +169,24 @@ export const FarmerGroupSellingPage: React.FC = () => {
         setTotalPages(allocsRes.total_pages);
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to load group selling pools.');
+      if (!silent) {
+        setError(err instanceof ApiError ? err.message : 'Unable to load group selling pools.');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, [activeTab, page, search, sortBy, statusFilter]);
 
+  const { lastUpdatedAt, isSyncing, markSynced } = useLivePolling(
+    () => loadData(true),
+    { intervalMs: 20000, enabled: !selectedPool && !createOpen }
+  );
+
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    void loadData(false).then(() => markSynced());
+  }, [loadData, markSynced]);
 
   const openDetailModal = async (poolId: string) => {
     setLoadingDetail(true);
@@ -435,14 +448,17 @@ export const FarmerGroupSellingPage: React.FC = () => {
         title={t.pools.title}
         subtitle={t.pools.subtitle}
         actions={
-          <button
-            type="button"
-            onClick={() => setCreateOpen(true)}
-            className="mm-btn-primary text-xs"
-          >
-            <PlusCircle className="h-4 w-4" />
-            <span>{t.pools.createPoolBtn}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <LiveSyncPill lastUpdatedAt={lastUpdatedAt} isSyncing={isSyncing} />
+            <button
+              type="button"
+              onClick={() => setCreateOpen(true)}
+              className="mm-btn-primary text-xs"
+            >
+              <PlusCircle className="h-4 w-4" />
+              <span>{t.pools.createPoolBtn}</span>
+            </button>
+          </div>
         }
       />
 

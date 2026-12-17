@@ -39,6 +39,7 @@ service-account*.json
 *.dump
 *.bak
 backups/
+uploads/
 
 # Logs, OS & temporary artifacts
 *.log

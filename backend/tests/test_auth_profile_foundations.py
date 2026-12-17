@@ -313,3 +313,44 @@ def test_profile_crud_and_password_change(client: TestClient):
         ).status_code
         == 200
     )
+
+
+def test_transporter_self_registration_and_admin_rejection(client: TestClient):
+    # Public admin registration remains strictly blocked
+    admin_reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Unauthorized Admin",
+            "phone": "9876543299",
+            "password": "AdminPassword@1",
+            "role": "admin",
+            "state": "Maharashtra",
+            "district": "Pune",
+        },
+    )
+    assert admin_reg.status_code in (400, 403, 422)
+
+    # Transporter self-registration succeeds and initializes TransporterProfile
+    tp_reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Suresh Transport",
+            "phone": "9876543298",
+            "password": "Transporter@1",
+            "role": "transporter",
+            "state": "Maharashtra",
+            "district": "Nashik",
+        },
+    )
+    assert tp_reg.status_code == 201, tp_reg.text
+    tp_body = tp_reg.json()
+    assert tp_body["user"]["role"] == "transporter"
+
+    tp_headers = {"Authorization": f"Bearer {tp_body['access_token']}"}
+    prof_res = client.get("/api/v1/profile", headers=tp_headers)
+    assert prof_res.status_code == 200
+    assert prof_res.json()["transporter_profile"] is not None
+    assert prof_res.json()["transporter_profile"]["account_status"] == "active"
+
+    deliv_res = client.get("/api/v1/transporter/deliveries", headers=tp_headers)
+    assert deliv_res.status_code == 200

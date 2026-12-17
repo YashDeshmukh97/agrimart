@@ -131,7 +131,8 @@ export async function apiFetchRaw(
   retryOnUnauthorized = true
 ): Promise<Response> {
   const headers = new Headers(options.headers);
-  if (!headers.has('Content-Type') && options.body) {
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  if (!headers.has('Content-Type') && options.body && !isFormData) {
     headers.set('Content-Type', 'application/json');
   }
 
@@ -166,7 +167,7 @@ export async function apiFetchRaw(
     // retry directly with the newest access token instead of re-submitting the old refresh token.
     if (latestAccessToken && requestAccessToken && latestAccessToken !== requestAccessToken) {
       const retryHeaders = new Headers(options.headers);
-      if (!retryHeaders.has('Content-Type') && options.body) {
+      if (!retryHeaders.has('Content-Type') && options.body && !isFormData) {
         retryHeaders.set('Content-Type', 'application/json');
       }
       retryHeaders.set('Authorization', `Bearer ${latestAccessToken}`);
@@ -176,7 +177,7 @@ export async function apiFetchRaw(
     const outcome = await attemptTokenRefresh();
     if (outcome.accessToken) {
       const retryHeaders = new Headers(options.headers);
-      if (!retryHeaders.has('Content-Type') && options.body) {
+      if (!retryHeaders.has('Content-Type') && options.body && !isFormData) {
         retryHeaders.set('Content-Type', 'application/json');
       }
       retryHeaders.set('Authorization', `Bearer ${outcome.accessToken}`);

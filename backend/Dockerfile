@@ -27,6 +27,8 @@ COPY --chown=appuser:appgroup alembic ./alembic
 COPY --chown=appuser:appgroup main.py ./main.py
 COPY --chown=appuser:appgroup app ./app
 
+RUN mkdir -p /app/uploads/crops && chown -R appuser:appgroup /app/uploads
+
 USER appuser
 
 EXPOSE 8000

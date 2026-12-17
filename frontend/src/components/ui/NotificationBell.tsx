@@ -8,6 +8,8 @@ import {
   UserNotification,
 } from '../../api/notifications';
 import { useLanguage } from '../../context/LanguageContext';
+import { useToast } from '../../context/ToastContext';
+import { useLivePolling } from '../../hooks/useLivePolling';
 import { formatDate } from '../../utils/formatters';
 import {
   getAdminDeliveryDetailPath,
@@ -28,30 +30,110 @@ interface NotificationBellProps {
 
 export const NotificationBell: React.FC<NotificationBellProps> = ({ role }) => {
   const { t, language } = useLanguage();
+  const { showToast } = useToast();
   const navigate = useNavigate();
   const containerRef = useRef<HTMLDivElement>(null);
+  const knownIdsRef = useRef<Set<string>>(new Set());
+  const initializedRef = useRef(false);
 
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<UserNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
 
+  const navigateForNotification = useCallback(
+    (notif: UserNotification) => {
+      if (notif.reference_type === 'bid' && notif.reference_id) {
+        if (role === 'buyer') {
+          navigate(getBuyerBidDetailPath(notif.reference_id));
+        } else if (role === 'farmer') {
+          navigate(getFarmerBidDetailPath(notif.reference_id));
+        } else if (role === 'admin') {
+          navigate(ROUTES.ADMIN.BIDS);
+        }
+      } else if (notif.reference_type === 'order' && notif.reference_id) {
+        if (role === 'buyer') {
+          navigate(getBuyerOrderDetailPath(notif.reference_id));
+        } else if (role === 'farmer') {
+          navigate(getFarmerOrderDetailPath(notif.reference_id));
+        } else if (role === 'admin') {
+          navigate(ROUTES.ADMIN.ORDERS);
+        }
+      } else if (notif.reference_type === 'delivery' && notif.reference_id) {
+        if (role === 'buyer') {
+          navigate(getBuyerDeliveryDetailPath(notif.reference_id));
+        } else if (role === 'farmer') {
+          navigate(getFarmerDeliveryDetailPath(notif.reference_id));
+        } else if (role === 'transporter') {
+          navigate(getTransporterDeliveryDetailPath(notif.reference_id));
+        } else if (role === 'admin') {
+          navigate(getAdminDeliveryDetailPath(notif.reference_id));
+        }
+      } else if (notif.reference_type === 'payment' || notif.reference_type === 'refund') {
+        if (role === 'buyer') {
+          navigate(ROUTES.BUYER.ORDERS);
+        } else if (role === 'farmer') {
+          navigate(ROUTES.FARMER.ORDERS);
+        } else if (role === 'transporter') {
+          navigate(ROUTES.TRANSPORTER.DELIVERIES);
+        } else if (role === 'admin') {
+          navigate(notif.reference_type === 'payment' ? ROUTES.ADMIN.PAYMENTS : ROUTES.ADMIN.ORDERS);
+        }
+      }
+    },
+    [navigate, role]
+  );
+
+  const handleNotificationClick = useCallback(
+    async (notif: UserNotification) => {
+      if (!notif.is_read) {
+        try {
+          await markNotificationRead(notif.id);
+          setItems((prev) =>
+            prev.map((item) => (item.id === notif.id ? { ...item, is_read: true } : item))
+          );
+          setUnreadCount((prev) => Math.max(0, prev - 1));
+        } catch {
+          // Ignore transient mark-read failure
+        }
+      }
+      setOpen(false);
+      navigateForNotification(notif);
+    },
+    [navigateForNotification]
+  );
+
   const fetchNotifications = useCallback(async () => {
     try {
       const res = await getNotifications(15);
+      if (initializedRef.current) {
+        const freshUnread = res.items.filter(
+          (item) => !item.is_read && !knownIdsRef.current.has(item.id)
+        );
+        for (const notif of freshUnread.slice(0, 2)) {
+          showToast({
+            type: 'info',
+            title: notif.title,
+            description: notif.message,
+            onClick: () => void handleNotificationClick(notif),
+          });
+        }
+      }
+      for (const item of res.items) {
+        knownIdsRef.current.add(item.id);
+      }
+      initializedRef.current = true;
       setItems(res.items);
       setUnreadCount(res.unread_count);
     } catch {
       // Non-blocking background poll
     }
-  }, []);
+  }, [handleNotificationClick, showToast]);
 
   useEffect(() => {
     void fetchNotifications();
-    const timer = window.setInterval(() => {
-      void fetchNotifications();
-    }, 30000);
-    return () => window.clearInterval(timer);
   }, [fetchNotifications]);
+
+  useLivePolling(fetchNotifications, { intervalMs: 18000, enabled: true });
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -71,58 +153,6 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ role }) => {
     setOpen(next);
     if (next) {
       void fetchNotifications();
-    }
-  };
-
-  const handleNotificationClick = async (notif: UserNotification) => {
-    if (!notif.is_read) {
-      try {
-        await markNotificationRead(notif.id);
-        setItems((prev) =>
-          prev.map((item) => (item.id === notif.id ? { ...item, is_read: true } : item))
-        );
-        setUnreadCount((prev) => Math.max(0, prev - 1));
-      } catch {
-        // Ignore transient mark-read failure
-      }
-    }
-    setOpen(false);
-    if (notif.reference_type === 'bid' && notif.reference_id) {
-      if (role === 'buyer') {
-        navigate(getBuyerBidDetailPath(notif.reference_id));
-      } else if (role === 'farmer') {
-        navigate(getFarmerBidDetailPath(notif.reference_id));
-      } else if (role === 'admin') {
-        navigate(ROUTES.ADMIN.BIDS);
-      }
-    } else if (notif.reference_type === 'order' && notif.reference_id) {
-      if (role === 'buyer') {
-        navigate(getBuyerOrderDetailPath(notif.reference_id));
-      } else if (role === 'farmer') {
-        navigate(getFarmerOrderDetailPath(notif.reference_id));
-      } else if (role === 'admin') {
-        navigate(ROUTES.ADMIN.ORDERS);
-      }
-    } else if (notif.reference_type === 'delivery' && notif.reference_id) {
-      if (role === 'buyer') {
-        navigate(getBuyerDeliveryDetailPath(notif.reference_id));
-      } else if (role === 'farmer') {
-        navigate(getFarmerDeliveryDetailPath(notif.reference_id));
-      } else if (role === 'transporter') {
-        navigate(getTransporterDeliveryDetailPath(notif.reference_id));
-      } else if (role === 'admin') {
-        navigate(getAdminDeliveryDetailPath(notif.reference_id));
-      }
-    } else if (notif.reference_type === 'payment' || notif.reference_type === 'refund') {
-      if (role === 'buyer') {
-        navigate(ROUTES.BUYER.ORDERS);
-      } else if (role === 'farmer') {
-        navigate(ROUTES.FARMER.ORDERS);
-      } else if (role === 'transporter') {
-        navigate(ROUTES.TRANSPORTER.DELIVERIES);
-      } else if (role === 'admin') {
-        navigate(notif.reference_type === 'payment' ? ROUTES.ADMIN.PAYMENTS : ROUTES.ADMIN.ORDERS);
-      }
     }
   };
 

@@ -34,7 +34,7 @@ export interface RegisterPayload {
   phone: string;
   email?: string | null;
   password: string;
-  role: 'farmer' | 'buyer';
+  role: 'farmer' | 'buyer' | 'transporter';
   preferred_language: LanguageCode;
   state: string;
   district: string;

@@ -18,6 +18,7 @@ from app.core.security import (
     verify_password,
 )
 from app.models.auth import RefreshToken
+from app.models.logistics import TransporterProfile
 from app.models.user import BuyerProfile, FarmerProfile, User
 from app.schemas.auth import (
     LoginRequest,
@@ -100,10 +101,10 @@ def revoke_all_user_refresh_tokens(
 
 
 def register_user(db: Session, payload: RegisterRequest) -> TokenResponse:
-    """Create a new Farmer or Buyer account with its role profile and persisted refresh session."""
-    if payload.role not in ("farmer", "buyer"):
+    """Create a new Farmer, Buyer, or Transporter account with its role profile and persisted refresh session."""
+    if payload.role not in ("farmer", "buyer", "transporter"):
         raise AppException(
-            detail="Self-registration is restricted to farmer and buyer roles.",
+            detail="Self-registration is restricted to farmer, buyer, and transporter roles.",
             code="FORBIDDEN_ROLE",
             status_code=status.HTTP_403_FORBIDDEN,
         )
@@ -153,6 +154,20 @@ def register_user(db: Session, payload: RegisterRequest) -> TokenResponse:
                 business_name=(payload.business_name or user.full_name).strip(),
                 business_type=payload.business_type or "mandi_trader",
                 preferred_categories=[],
+            )
+        )
+    elif user.role == "transporter":
+        db.add(
+            TransporterProfile(
+                user_id=user.id,
+                display_name=user.full_name,
+                phone_number=user.phone,
+                transport_business_name=f"{user.full_name} Logistics",
+                vehicle_type="mini_truck",
+                vehicle_registration_ref="PENDING-REG",
+                service_regions=[user.district],
+                availability_status="available",
+                account_status="active",
             )
         )
 

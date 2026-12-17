@@ -7,10 +7,12 @@ import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { DataTable, TableColumn } from '../../components/ui/DataTable';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { FilterPanel } from '../../components/ui/FilterPanel';
+import { LiveSyncPill } from '../../components/ui/LiveSyncPill';
 import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { SearchBar } from '../../components/ui/SearchBar';
 import { useLanguage } from '../../context/LanguageContext';
+import { useLivePolling } from '../../hooks/useLivePolling';
 import { getFarmerBidDetailPath } from '../../routes/routeConfig';
 import { formatINR, formatStatusLabel, getStatusBadgeStyle } from '../../utils/formatters';
 
@@ -27,9 +29,11 @@ export const FarmerBidsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadBids = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const loadBids = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const res = await getFarmerIncomingBids({
         status: statusFilter !== 'all' ? statusFilter : undefined,
@@ -41,15 +45,24 @@ export const FarmerBidsPage: React.FC = () => {
       setTotal(res.total);
       setTotalPages(res.total_pages);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to fetch incoming bids.');
+      if (!silent) {
+        setError(err instanceof ApiError ? err.message : 'Unable to fetch incoming bids.');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, [statusFilter, search, page]);
 
+  const { lastUpdatedAt, isSyncing, markSynced } = useLivePolling(
+    () => loadBids(true),
+    { intervalMs: 20000, enabled: true }
+  );
+
   useEffect(() => {
-    void loadBids();
-  }, [loadBids]);
+    void loadBids(false).then(() => markSynced());
+  }, [loadBids, markSynced]);
 
   const columns: TableColumn<BidSummary>[] = [
     {
@@ -131,6 +144,7 @@ export const FarmerBidsPage: React.FC = () => {
       <PageHeader
         title={t.bidding.farmerBidsTitle}
         subtitle={t.bidding.farmerBidsSubtitle}
+        actions={<LiveSyncPill lastUpdatedAt={lastUpdatedAt} isSyncing={isSyncing} />}
       />
 
       <div className="space-y-4">

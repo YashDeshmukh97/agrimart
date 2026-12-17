@@ -5,7 +5,6 @@ import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { getRoleDashboardPath, getRoleProfilePath, ROUTES } from '../../routes/routeConfig';
 import { UserRole } from '../../types';
-import { formatStatusLabel, getStatusBadgeStyle } from '../../utils/formatters';
 import { LanguageSwitcher } from '../ui/LanguageSwitcher';
 import { BrandMark } from '../ui/BrandMark';
 import { NotificationBell } from '../ui/NotificationBell';
@@ -21,7 +20,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   activeRole,
   onOpenMobileSidebar,
 }) => {
-  const { t, language } = useLanguage();
+  const { t } = useLanguage();
   const { user, isAuthenticated, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -96,11 +95,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <span className="font-bold text-forest-900">{user.full_name}</span>
                 <span className="rounded-md bg-forest px-2 py-0.5 text-[10px] font-bold uppercase text-white">
                   {activeRole ?? user.role}
-                </span>
-                <span
-                  className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${getStatusBadgeStyle(user.verification_status)}`}
-                >
-                  {formatStatusLabel(user.verification_status, language)}
                 </span>
               </Link>
             )}

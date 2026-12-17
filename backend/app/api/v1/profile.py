@@ -35,7 +35,7 @@ def get_profile(
 @router.put(
     "",
     response_model=ProfileResponse,
-    responses={401: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
+    responses={401: {"model": ErrorResponse}, 409: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
     summary="Update base user profile",
 )
 def update_profile(

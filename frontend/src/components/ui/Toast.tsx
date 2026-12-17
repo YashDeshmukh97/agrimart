@@ -33,7 +33,15 @@ export const ToastContainer: React.FC = () => {
         <div
           key={toast.id}
           role="alert"
-          className={`flex items-start gap-3 rounded-2xl border p-4 shadow-elevated transition ${styleMap[toast.type]}`}
+          onClick={() => {
+            if (toast.onClick) {
+              toast.onClick();
+              dismissToast(toast.id);
+            }
+          }}
+          className={`flex items-start gap-3 rounded-2xl border p-4 shadow-elevated transition ${styleMap[toast.type]} ${
+            toast.onClick ? 'cursor-pointer hover:border-forest-300' : ''
+          }`}
         >
           <div className="mt-0.5 shrink-0">{iconMap[toast.type]}</div>
           <div className="min-w-0 flex-1">
@@ -42,7 +50,10 @@ export const ToastContainer: React.FC = () => {
           </div>
           <button
             type="button"
-            onClick={() => dismissToast(toast.id)}
+            onClick={(e) => {
+              e.stopPropagation();
+              dismissToast(toast.id);
+            }}
             aria-label={t.shared.dismissNotification}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
           >

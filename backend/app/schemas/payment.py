@@ -61,6 +61,15 @@ class VerifyPaymentRequest(BaseModel):
     razorpay_signature: str = Field(min_length=16, max_length=256)
 
 
+class TestCompletePaymentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    gateway_order_id: str = Field(min_length=4, max_length=100)
+    outcome: Literal["success", "failed"]
+    payment_method: Literal["upi", "card", "netbanking"] = "upi"
+    failure_reason: str | None = Field(default=None, max_length=500)
+
+
 class RecordPaymentFailureRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

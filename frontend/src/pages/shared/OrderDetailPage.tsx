@@ -36,13 +36,16 @@ import {
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { OrderDeliveryPanel } from '../../components/logistics/OrderDeliveryPanel';
 import { HarvestJourney } from '../../components/orders/HarvestJourney';
+import { OrderDeliveryStepper } from '../../components/orders/OrderDeliveryStepper';
 import { OrderPaymentPanel } from '../../components/payments/OrderPaymentPanel';
 import { CropImage } from '../../components/ui/CropImage';
+import { LiveSyncPill } from '../../components/ui/LiveSyncPill';
 import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
 import { Modal } from '../../components/ui/Modal';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { useLanguage } from '../../context/LanguageContext';
 import { useToast } from '../../context/ToastContext';
+import { useLivePolling } from '../../hooks/useLivePolling';
 import {
   getBuyerBidDetailPath,
   getFarmerBidDetailPath,
@@ -86,10 +89,12 @@ export const OrderDetailPage: React.FC<OrderDetailPageProps> = ({ role }) => {
   const [actionNote, setActionNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const loadOrder = useCallback(async () => {
+  const loadOrder = useCallback(async (silent = false) => {
     if (!orderId) return;
-    setLoading(true);
-    setError(null);
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const data =
         role === 'buyer'
@@ -111,15 +116,24 @@ export const OrderDetailPage: React.FC<OrderDetailPageProps> = ({ role }) => {
         setLinkedDelivery(null);
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : t.orders.loadError);
+      if (!silent) {
+        setError(err instanceof ApiError ? err.message : t.orders.loadError);
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, [orderId, role, t.orders.loadError]);
 
+  const { lastUpdatedAt, isSyncing, markSynced } = useLivePolling(
+    () => loadOrder(true),
+    { intervalMs: 20000, enabled: !modalAction }
+  );
+
   useEffect(() => {
-    void loadOrder();
-  }, [loadOrder]);
+    void loadOrder(false).then(() => markSynced());
+  }, [loadOrder, markSynced]);
 
   const statusLabel = (status: string): string => {
     switch (status) {
@@ -352,6 +366,25 @@ export const OrderDetailPage: React.FC<OrderDetailPageProps> = ({ role }) => {
                   {t.orders.cancelLockedNote}
                 </p>
               )}
+
+              <div className="mt-4 border-t border-slate-100 pt-4">
+                <div className="mb-2 flex justify-end">
+                  <LiveSyncPill lastUpdatedAt={lastUpdatedAt} isSyncing={isSyncing} />
+                </div>
+                <OrderDeliveryStepper
+                  orderStatus={order.status}
+                  paymentStatus={order.payment_status}
+                  deliveryStatus={linkedDelivery?.status ?? null}
+                  hasTransporter={Boolean(linkedDelivery?.transporter)}
+                  timestamps={{
+                    acceptedAt: order.created_at,
+                    paidAt: order.confirmed_at,
+                    assignedAt: linkedDelivery?.scheduled_pickup_at ?? null,
+                    pickedUpAt: order.status === 'dispatched' || order.status === 'delivered' || order.status === 'completed' ? order.updated_at : null,
+                    deliveredAt: order.completed_at ?? null,
+                  }}
+                />
+              </div>
             </div>
 
             {/* Locked Crop & Commercial Snapshot */}

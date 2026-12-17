@@ -20,8 +20,12 @@ def _validate_image_urls(urls: list[str]) -> list[str]:
         url = raw.strip()
         if not url:
             continue
-        if not (url.startswith("https://") or url.startswith("http://")):
-            raise ValueError("Image URLs must start with http:// or https://.")
+        is_http = url.startswith("https://") or url.startswith("http://")
+        is_local_upload = url.startswith("/api/v1/crops/uploads/") and ".." not in url
+        if not (is_http or is_local_upload):
+            raise ValueError(
+                "Image URLs must start with http://, https://, or /api/v1/crops/uploads/."
+            )
         if len(url) > 1000:
             raise ValueError("Image URL exceeds maximum length of 1000 characters.")
         cleaned.append(url)
@@ -97,6 +101,12 @@ class CropListingResponse(BaseModel):
     is_demo: bool
     created_at: datetime
     updated_at: datetime
+
+
+class CropImageUploadResponse(BaseModel):
+    url: str
+    content_type: str
+    size_bytes: int
 
 
 class FarmerDashboardCategoryStat(BaseModel):

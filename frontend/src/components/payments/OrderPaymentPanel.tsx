@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   CreditCard,
   Loader2,
+  Printer,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
@@ -17,14 +18,19 @@ import {
   getMyBuyerPayments,
   getPaymentGatewayConfig,
   getPaymentRefunds,
+  InitiatePaymentResponse,
   initiateOrderPayment,
   PaymentGatewayConfig,
   PaymentRefundItem,
   PaymentSummary,
   recordPaymentFailure,
+  testCompleteOrderPayment,
+  testInitiateOrderPayment,
+  TestPaymentMethod,
   verifyOrderPayment,
 } from '../../api/payments';
 import { Modal } from '../ui/Modal';
+import { PaymentReceiptModal } from './PaymentReceiptModal';
 import { useLanguage } from '../../context/LanguageContext';
 import { useToast } from '../../context/ToastContext';
 import { formatDate, formatINR, formatStatusLabel, getStatusBadgeStyle } from '../../utils/formatters';
@@ -92,6 +98,12 @@ export const OrderPaymentPanel: React.FC<OrderPaymentPanelProps> = ({
   const [refundAmount, setRefundAmount] = useState('');
   const [refundReason, setRefundReason] = useState('');
   const [submittingRefund, setSubmittingRefund] = useState(false);
+
+  const [testCheckoutInit, setTestCheckoutInit] = useState<InitiatePaymentResponse | null>(null);
+  const [testMethod, setTestMethod] = useState<TestPaymentMethod>('upi');
+  const [submittingTestOutcome, setSubmittingTestOutcome] = useState<'success' | 'failed' | null>(null);
+  const [lastDemoSuccessRef, setLastDemoSuccessRef] = useState<string | null>(null);
+  const [receiptOpen, setReceiptOpen] = useState(false);
 
   const loadPayments = useCallback(async () => {
     setLoading(true);
@@ -182,12 +194,22 @@ export const OrderPaymentPanel: React.FC<OrderPaymentPanelProps> = ({
 
   const primaryCapture = payments.find((p) => p.is_primary_capture) ?? null;
 
+  const useLocalTestCheckout =
+    gatewayConfig?.mode === 'test' && !gatewayConfig.configured;
+
   const handlePayNow = async () => {
     if (paying || verifying) return;
     setPaying(true);
     setGatewayErrorBanner(null);
 
     try {
+      if (useLocalTestCheckout) {
+        const init = await testInitiateOrderPayment(order.id);
+        setTestMethod('upi');
+        setTestCheckoutInit(init);
+        return;
+      }
+
       const init = await initiateOrderPayment(order.id);
       setPaying(false);
 
@@ -290,6 +312,51 @@ export const OrderPaymentPanel: React.FC<OrderPaymentPanelProps> = ({
     }
   };
 
+  const handleSimulateTestPayment = async (outcome: 'success' | 'failed') => {
+    if (!testCheckoutInit || submittingTestOutcome) return;
+    setSubmittingTestOutcome(outcome);
+    setGatewayErrorBanner(null);
+    try {
+      const detail = await testCompleteOrderPayment({
+        gateway_order_id: testCheckoutInit.gateway_order_id,
+        outcome,
+        payment_method: testMethod,
+      });
+      setTestCheckoutInit(null);
+      if (outcome === 'success') {
+        const txRef = detail.gateway_payment_id ?? detail.payment_reference;
+        setLastDemoSuccessRef(txRef);
+        showToast({
+          type: 'success',
+          title: t.payments.testSuccessToast,
+          description: `${txRef} • ${formatINR(Number(order.total_amount))}`,
+        });
+      } else {
+        const failDesc = detail.failure_reason || t.payments.failureTitle;
+        setGatewayErrorBanner(failDesc);
+        showToast({
+          type: 'error',
+          title: t.payments.failureTitle,
+          description: failDesc,
+        });
+      }
+      await loadPayments();
+      await onOrderUpdated();
+    } catch (err) {
+      const msg =
+        err instanceof ApiError ? err.message : 'Unable to complete test payment simulation.';
+      setGatewayErrorBanner(msg);
+      showToast({
+        type: 'error',
+        title: t.payments.failureTitle,
+        description: msg,
+      });
+      await loadPayments();
+    } finally {
+      setSubmittingTestOutcome(null);
+    }
+  };
+
   const openRefundModal = (payment: PaymentSummary) => {
     const remaining = Math.max(
       0,
@@ -356,11 +423,30 @@ export const OrderPaymentPanel: React.FC<OrderPaymentPanelProps> = ({
         </div>
       </div>
 
-      {/* Configuration Missing Notice (real server state, never faked) */}
+      {/* Test / Demo Checkout Notice when Razorpay keys are absent in test mode */}
       {role === 'buyer' && gatewayConfig && !gatewayConfig.configured && canBuyerPay && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900">
-          <p className="font-bold">{t.payments.gatewayNotConfiguredTitle}</p>
-          <p className="mt-1 text-amber-800">{t.payments.gatewayNotConfiguredDesc}</p>
+        gatewayConfig.mode === 'test' ? (
+          <div className="rounded-xl border border-gold-300 bg-gold-50 p-3.5 text-xs text-gold-900">
+            <p className="font-bold">{t.payments.testModeActiveTitle}</p>
+            <p className="mt-1 text-gold-800">{t.payments.testModeActiveDesc}</p>
+          </div>
+        ) : (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900">
+            <p className="font-bold">{t.payments.gatewayNotConfiguredTitle}</p>
+            <p className="mt-1 text-amber-800">{t.payments.gatewayNotConfiguredDesc}</p>
+          </div>
+        )
+      )}
+
+      {lastDemoSuccessRef && (
+        <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+          <div>
+            <p className="font-bold">{t.payments.testSuccessToast}</p>
+            <p className="mt-0.5">
+              {t.payments.testRefLabel}: <span className="font-mono font-bold">{lastDemoSuccessRef}</span>
+            </p>
+          </div>
         </div>
       )}
 
@@ -373,30 +459,42 @@ export const OrderPaymentPanel: React.FC<OrderPaymentPanelProps> = ({
 
       {/* Paid / Settlement Summary Card */}
       {primaryCapture && (
-        <div className="grid grid-cols-2 gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs sm:grid-cols-4">
-          <div>
-            <p className="text-slate-600">{t.payments.paymentRefLabel}</p>
-            <p className="font-extrabold text-forest-900">{primaryCapture.payment_reference}</p>
+        <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div>
+              <p className="text-slate-600">{t.payments.paymentRefLabel}</p>
+              <p className="font-extrabold text-forest-900">{primaryCapture.payment_reference}</p>
+            </div>
+            <div>
+              <p className="text-slate-600">{t.orders.totalAmountLabel}</p>
+              <p className="font-extrabold text-forest">
+                {formatINR(Number(primaryCapture.amount))}
+              </p>
+            </div>
+            <div>
+              <p className="text-slate-600">{t.payments.methodLabel}</p>
+              <p className="font-bold uppercase text-slate-800">
+                {primaryCapture.payment_method ?? 'Razorpay'}
+              </p>
+            </div>
+            <div>
+              <p className="text-slate-600">{t.payments.paidDateLabel}</p>
+              <p className="font-semibold text-slate-800">
+                {primaryCapture.captured_at
+                  ? formatDate(primaryCapture.captured_at, language)
+                  : '—'}
+              </p>
+            </div>
           </div>
-          <div>
-            <p className="text-slate-600">{t.orders.totalAmountLabel}</p>
-            <p className="font-extrabold text-forest">
-              {formatINR(Number(primaryCapture.amount))}
-            </p>
-          </div>
-          <div>
-            <p className="text-slate-600">{t.payments.methodLabel}</p>
-            <p className="font-bold uppercase text-slate-800">
-              {primaryCapture.payment_method ?? 'Razorpay'}
-            </p>
-          </div>
-          <div>
-            <p className="text-slate-600">{t.payments.paidDateLabel}</p>
-            <p className="font-semibold text-slate-800">
-              {primaryCapture.captured_at
-                ? formatDate(primaryCapture.captured_at, language)
-                : '—'}
-            </p>
+          <div className="flex justify-end border-t border-emerald-200/70 pt-2.5">
+            <button
+              type="button"
+              onClick={() => setReceiptOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-forest-200 bg-white px-3 py-1.5 text-xs font-bold text-forest transition hover:bg-forest-50"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              <span>{t.receipt.viewPrintBtn}</span>
+            </button>
           </div>
         </div>
       )}
@@ -594,6 +692,114 @@ export const OrderPaymentPanel: React.FC<OrderPaymentPanelProps> = ({
           </div>
         )}
       </div>
+
+      {primaryCapture && (
+        <PaymentReceiptModal
+          isOpen={receiptOpen}
+          onClose={() => setReceiptOpen(false)}
+          order={order}
+          payment={primaryCapture}
+        />
+      )}
+
+      {/* Agrimart Test Checkout Modal (Test / Demo Mode only) */}
+      <Modal
+        isOpen={Boolean(testCheckoutInit)}
+        onClose={() => !submittingTestOutcome && setTestCheckoutInit(null)}
+        title={t.payments.testCheckoutTitle}
+        subtitle={t.payments.testCheckoutSubtitle}
+        footer={
+          <div className="flex w-full flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={Boolean(submittingTestOutcome)}
+              onClick={() => void handleSimulateTestPayment('failed')}
+              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-bold text-red-700 transition hover:bg-red-100 disabled:opacity-50"
+            >
+              {submittingTestOutcome === 'failed' ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <XCircle className="h-4 w-4" />
+              )}
+              <span>
+                {submittingTestOutcome === 'failed'
+                  ? t.payments.simulatingBtn
+                  : t.payments.simulateFailBtn}
+              </span>
+            </button>
+            <button
+              type="button"
+              disabled={Boolean(submittingTestOutcome)}
+              onClick={() => void handleSimulateTestPayment('success')}
+              className="mm-btn-primary text-xs"
+            >
+              {submittingTestOutcome === 'success' ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4" />
+              )}
+              <span>
+                {submittingTestOutcome === 'success'
+                  ? t.payments.simulatingBtn
+                  : t.payments.simulateSuccessBtn}
+              </span>
+            </button>
+          </div>
+        }
+      >
+        {testCheckoutInit && (
+          <div className="space-y-4 text-sm text-slate-700">
+            <div className="flex items-center gap-2 rounded-xl border border-gold-300 bg-gold-50 px-3.5 py-2.5 text-xs font-bold text-gold-900">
+              <ShieldCheck className="h-4 w-4 shrink-0 text-gold-700" />
+              <span>{t.payments.testCheckoutBanner}</span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 rounded-xl border border-forest-100 bg-offwhite p-3.5 text-xs">
+              <div>
+                <p className="text-slate-500">Order</p>
+                <p className="font-bold text-forest-900">{testCheckoutInit.order_number}</p>
+                <p className="mt-0.5 text-slate-600">{order.crop_name}</p>
+              </div>
+              <div className="text-right">
+                <p className="text-slate-500">{t.orders.totalAmountLabel}</p>
+                <p className="text-base font-extrabold text-forest">
+                  {formatINR(Number(testCheckoutInit.amount))}
+                </p>
+                <p className="mt-0.5 font-mono text-[11px] text-slate-500">
+                  {testCheckoutInit.payment_reference}
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <p className="mb-2 text-xs font-bold text-slate-700">{t.payments.testMethodLabel}</p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {(
+                  [
+                    { id: 'upi', label: t.payments.testMethodUpi },
+                    { id: 'card', label: t.payments.testMethodCard },
+                    { id: 'netbanking', label: t.payments.testMethodNetbanking },
+                  ] as const
+                ).map((methodOption) => (
+                  <button
+                    key={methodOption.id}
+                    type="button"
+                    disabled={Boolean(submittingTestOutcome)}
+                    onClick={() => setTestMethod(methodOption.id)}
+                    className={`rounded-xl border px-3 py-2.5 text-left text-xs font-bold transition ${
+                      testMethod === methodOption.id
+                        ? 'border-forest bg-forest-50 text-forest-900 shadow-sm'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-forest-200'
+                    }`}
+                  >
+                    {methodOption.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <Modal
         isOpen={Boolean(refundModalPayment)}

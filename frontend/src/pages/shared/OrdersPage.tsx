@@ -9,13 +9,16 @@ import {
 } from '../../api/orders';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { getLocalizedOrderPaymentLabel } from '../../components/payments/OrderPaymentPanel';
+import { OrderDeliveryStepper } from '../../components/orders/OrderDeliveryStepper';
 import { CropImage } from '../../components/ui/CropImage';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { FilterPanel } from '../../components/ui/FilterPanel';
+import { LiveSyncPill } from '../../components/ui/LiveSyncPill';
 import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { SearchBar } from '../../components/ui/SearchBar';
 import { useLanguage } from '../../context/LanguageContext';
+import { useLivePolling } from '../../hooks/useLivePolling';
 import {
   getBuyerOrderDetailPath,
   getFarmerOrderDetailPath,
@@ -40,9 +43,11 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ role }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadOrders = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const loadOrders = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const params = {
         status: statusFilter !== 'all' ? statusFilter : undefined,
@@ -56,15 +61,24 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ role }) => {
       setTotal(res.total);
       setTotalPages(Math.max(1, res.total_pages));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : t.orders.loadError);
+      if (!silent) {
+        setError(err instanceof ApiError ? err.message : t.orders.loadError);
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, [page, role, search, statusFilter, t.orders.loadError]);
 
+  const { lastUpdatedAt, isSyncing, markSynced } = useLivePolling(
+    () => loadOrders(true),
+    { intervalMs: 20000, enabled: true }
+  );
+
   useEffect(() => {
-    void loadOrders();
-  }, [loadOrders]);
+    void loadOrders(false).then(() => markSynced());
+  }, [loadOrders, markSynced]);
 
   const statusLabel = (status: string): string => {
     switch (status) {
@@ -95,13 +109,16 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ role }) => {
         title={role === 'buyer' ? t.orders.buyerTitle : t.orders.farmerTitle}
         subtitle={role === 'buyer' ? t.orders.buyerSubtitle : t.orders.farmerSubtitle}
         actions={
-          <Link
-            to={role === 'buyer' ? ROUTES.BUYER.BIDS : ROUTES.FARMER.BIDS}
-            className="mm-btn-secondary text-xs"
-          >
-            <Gavel className="h-4 w-4" />
-            <span>{role === 'buyer' ? t.bidding.myBidsTitle : t.bidding.farmerBidsTitle}</span>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <LiveSyncPill lastUpdatedAt={lastUpdatedAt} isSyncing={isSyncing} />
+            <Link
+              to={role === 'buyer' ? ROUTES.BUYER.BIDS : ROUTES.FARMER.BIDS}
+              className="mm-btn-secondary text-xs"
+            >
+              <Gavel className="h-4 w-4" />
+              <span>{role === 'buyer' ? t.bidding.myBidsTitle : t.bidding.farmerBidsTitle}</span>
+            </Link>
+          </div>
         }
       />
 
@@ -245,6 +262,13 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ role }) => {
                             )}
                           </span>
                         </div>
+                      </div>
+                      <div className="mt-3 rounded-xl border border-forest-100 bg-white px-2.5 py-2">
+                        <OrderDeliveryStepper
+                          orderStatus={order.status}
+                          paymentStatus={order.payment_status}
+                          compact
+                        />
                       </div>
                     </div>
                   </div>

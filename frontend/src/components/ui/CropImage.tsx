@@ -1,7 +1,18 @@
 import React, { useState } from 'react';
 import { Sprout } from 'lucide-react';
+import { API_BASE_URL } from '../../api/client';
 import { useLanguage } from '../../context/LanguageContext';
 import { resolveCropImage } from '../../utils/cropImages';
+
+export function resolveCropMediaUrl(src?: string | null): string {
+  const trimmed = src?.trim() || '';
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/api/v1/')) {
+    const apiOrigin = API_BASE_URL.replace(/\/api\/v1\/?$/, '');
+    return `${apiOrigin}${trimmed}`;
+  }
+  return trimmed;
+}
 
 interface CropImageProps {
   src?: string | null;
@@ -28,7 +39,7 @@ export const CropImage: React.FC<CropImageProps> = ({
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const [localFailed, setLocalFailed] = useState(false);
 
-  const trimmedSrc = src?.trim() || '';
+  const trimmedSrc = resolveCropMediaUrl(src);
   const useFarmerImage = Boolean(trimmedSrc) && failedSrc !== trimmedSrc;
 
   if (useFarmerImage) {

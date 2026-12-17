@@ -17,6 +17,7 @@ from app.schemas.payment import (
     PaymentStatus,
     PaymentSummaryResponse,
     RecordPaymentFailureRequest,
+    TestCompletePaymentRequest,
     VerifyPaymentRequest,
     WebhookAckResponse,
 )
@@ -63,6 +64,57 @@ def initiate_order_payment(
         provider=provider,
         payload=payload,
         header_idempotency_key=idempotency_key,
+    )
+
+
+@router.post(
+    "/orders/{order_id}/test-initiate",
+    response_model=InitiatePaymentResponse,
+    responses={
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+    },
+    summary="Initiate a local test-mode checkout attempt (PAYMENT_MODE=test only)",
+)
+def test_initiate_order_payment(
+    order_id: UUID,
+    payload: InitiatePaymentRequest | None = Body(default=None),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    current_user: User = Depends(require_roles("buyer")),
+    db: Session = Depends(get_db),
+) -> InitiatePaymentResponse:
+    return payment_service.test_initiate_order_payment(
+        db,
+        buyer=current_user,
+        order_id=order_id,
+        payload=payload,
+        header_idempotency_key=idempotency_key,
+    )
+
+
+@router.post(
+    "/test-complete",
+    response_model=PaymentDetailResponse,
+    responses={
+        400: {"model": ErrorResponse},
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+    },
+    summary="Simulate test-mode payment success or failure (PAYMENT_MODE=test only)",
+)
+def test_complete_order_payment(
+    payload: TestCompletePaymentRequest,
+    current_user: User = Depends(require_roles("buyer")),
+    db: Session = Depends(get_db),
+) -> PaymentDetailResponse:
+    return payment_service.test_complete_order_payment(
+        db,
+        buyer=current_user,
+        payload=payload,
     )
 
 

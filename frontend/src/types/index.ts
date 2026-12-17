@@ -145,6 +145,7 @@ export interface ToastMessage {
   type: 'success' | 'error' | 'info' | 'warning';
   title: string;
   description?: string;
+  onClick?: () => void;
 }
 
 export interface NavItem {

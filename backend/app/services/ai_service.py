@@ -42,6 +42,8 @@ from app.schemas.chat import (
     ResponseMode,
 )
 from app.services.ai_fallback_service import (
+    DeterministicFallbackOutcome,
+    build_general_fallback_outcome,
     classify_supported_intent,
     execute_deterministic_intent,
 )
@@ -847,6 +849,52 @@ def _extract_step_text(interaction: Any) -> str:
     return "\n\n".join(parts).strip()
 
 
+def _run_fallback_outcome(
+    db: Session,
+    user: User,
+    cleaned_message: str,
+    language: LanguageCode,
+    reason: str | None,
+) -> tuple[str, list[str], dict[str, dict[str, Any]], bool, ResponseMode, str | None]:
+    """Execute deterministic intent fallback or honest general rule-based guidance."""
+    fallback_intent = classify_supported_intent(
+        cleaned_message, include_listing_draft_phrases=True
+    )
+    if fallback_intent is not None:
+        outcome: DeterministicFallbackOutcome = execute_deterministic_intent(
+            db, user, fallback_intent, language, _TOOL_REGISTRY
+        )
+    else:
+        outcome = build_general_fallback_outcome(language)
+
+    response_mode: ResponseMode = "rule_based_fallback"
+    sources_map: dict[str, dict[str, Any]] = {}
+    for src in outcome.data_sources:
+        src_copy = dict(src)
+        src_copy["response_mode"] = response_mode
+        if reason:
+            src_copy["fallback_reason"] = reason
+        sources_map[src_copy["tool"]] = src_copy
+
+    if not sources_map and reason:
+        sources_map["rule_based_guidance"] = {
+            "tool": "rule_based_guidance",
+            "response_mode": response_mode,
+            "fallback_reason": reason,
+            "record_count": 0,
+            "contains_demo_data": False,
+        }
+
+    return (
+        outcome.content,
+        outcome.tool_calls_used,
+        sources_map,
+        outcome.contains_demo_data,
+        response_mode,
+        reason,
+    )
+
+
 def run_kisan_sahayak_chat(
     db: Session, user: User, payload: AIChatRequest
 ) -> AIChatResponse:
@@ -864,15 +912,6 @@ def run_kisan_sahayak_chat(
         )
 
     direct_intent = classify_supported_intent(cleaned_message, include_listing_draft_phrases=False)
-    if direct_intent is None and not settings.is_ai_configured:
-        raise AppException(
-            detail=(
-                "Kisan Sahayak AI is not configured on the server (GEMINI_API_KEY is missing). "
-                "Please ask an administrator to configure GEMINI_API_KEY."
-            ),
-            code="AI_NOT_CONFIGURED",
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        )
 
     prior_messages: list[ChatMessage] = []
     if session is None:
@@ -917,6 +956,17 @@ def run_kisan_sahayak_chat(
             src_copy = dict(src)
             src_copy["response_mode"] = response_mode
             data_sources_map[src_copy["tool"]] = src_copy
+    elif not settings.is_ai_configured:
+        (
+            assistant_text,
+            tool_calls_used,
+            data_sources_map,
+            contains_demo_data,
+            response_mode,
+            fallback_reason,
+        ) = _run_fallback_outcome(
+            db, user, cleaned_message, payload.language, "AI_NOT_CONFIGURED"
+        )
     else:
         try:
             client = create_genai_client()
@@ -1003,11 +1053,7 @@ def run_kisan_sahayak_chat(
 
             assistant_text = _extract_step_text(interaction)
             if not assistant_text:
-                raise AppException(
-                    detail="AI provider returned an empty response.",
-                    code="AI_EMPTY_RESPONSE",
-                    status_code=status.HTTP_502_BAD_GATEWAY,
-                )
+                raise RuntimeError("AI provider returned an empty response.")
         except AppException:
             db.rollback()
             raise
@@ -1016,56 +1062,28 @@ def run_kisan_sahayak_chat(
             raise
         except (TimeoutError, GenAIInteractionsTimeoutError) as exc:
             logger.warning("Gemini API timeout for user %s: %s", user.id, type(exc).__name__)
-            fallback_intent = classify_supported_intent(
-                cleaned_message, include_listing_draft_phrases=True
+            (
+                assistant_text,
+                tool_calls_used,
+                data_sources_map,
+                contains_demo_data,
+                response_mode,
+                fallback_reason,
+            ) = _run_fallback_outcome(
+                db, user, cleaned_message, payload.language, "AI_TIMEOUT"
             )
-            if fallback_intent is not None:
-                outcome = execute_deterministic_intent(
-                    db, user, fallback_intent, payload.language, _TOOL_REGISTRY
-                )
-                assistant_text = outcome.content
-                tool_calls_used = outcome.tool_calls_used
-                contains_demo_data = outcome.contains_demo_data
-                response_mode = "rule_based_fallback"
-                fallback_reason = "AI_TIMEOUT"
-                for src in outcome.data_sources:
-                    src_copy = dict(src)
-                    src_copy["response_mode"] = response_mode
-                    src_copy["fallback_reason"] = fallback_reason
-                    data_sources_map[src_copy["tool"]] = src_copy
-            else:
-                db.rollback()
-                raise AppException(
-                    detail="Kisan Sahayak AI timed out waiting for the model provider. Please retry.",
-                    code="AI_TIMEOUT",
-                    status_code=status.HTTP_504_GATEWAY_TIMEOUT,
-                ) from exc
         except Exception as exc:
             logger.warning("Gemini API provider error for user %s: %s", user.id, type(exc).__name__)
-            fallback_intent = classify_supported_intent(
-                cleaned_message, include_listing_draft_phrases=True
+            (
+                assistant_text,
+                tool_calls_used,
+                data_sources_map,
+                contains_demo_data,
+                response_mode,
+                fallback_reason,
+            ) = _run_fallback_outcome(
+                db, user, cleaned_message, payload.language, "AI_PROVIDER_ERROR"
             )
-            if fallback_intent is not None:
-                outcome = execute_deterministic_intent(
-                    db, user, fallback_intent, payload.language, _TOOL_REGISTRY
-                )
-                assistant_text = outcome.content
-                tool_calls_used = outcome.tool_calls_used
-                contains_demo_data = outcome.contains_demo_data
-                response_mode = "rule_based_fallback"
-                fallback_reason = "AI_PROVIDER_ERROR"
-                for src in outcome.data_sources:
-                    src_copy = dict(src)
-                    src_copy["response_mode"] = response_mode
-                    src_copy["fallback_reason"] = fallback_reason
-                    data_sources_map[src_copy["tool"]] = src_copy
-            else:
-                db.rollback()
-                raise AppException(
-                    detail="Unable to reach Kisan Sahayak AI provider right now. Please try again shortly.",
-                    code="AI_PROVIDER_ERROR",
-                    status_code=status.HTTP_502_BAD_GATEWAY,
-                ) from exc
 
     user_msg = ChatMessage(
         session_id=session.id,

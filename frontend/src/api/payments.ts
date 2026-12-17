@@ -120,6 +120,15 @@ export async function getPaymentGatewayConfig(): Promise<PaymentGatewayConfig> {
   return apiRequest<PaymentGatewayConfig>('/payments/config');
 }
 
+export type TestPaymentMethod = 'upi' | 'card' | 'netbanking';
+
+export interface TestCompletePaymentPayload {
+  gateway_order_id: string;
+  outcome: 'success' | 'failed';
+  payment_method: TestPaymentMethod;
+  failure_reason?: string;
+}
+
 export async function initiateOrderPayment(
   orderId: string,
   idempotencyKey?: string
@@ -128,6 +137,26 @@ export async function initiateOrderPayment(
     method: 'POST',
     headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
     body: JSON.stringify(idempotencyKey ? { idempotency_key: idempotencyKey } : {}),
+  });
+}
+
+export async function testInitiateOrderPayment(
+  orderId: string,
+  idempotencyKey?: string
+): Promise<InitiatePaymentResponse> {
+  return apiRequest<InitiatePaymentResponse>(`/payments/orders/${orderId}/test-initiate`, {
+    method: 'POST',
+    headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+    body: JSON.stringify(idempotencyKey ? { idempotency_key: idempotencyKey } : {}),
+  });
+}
+
+export async function testCompleteOrderPayment(
+  payload: TestCompletePaymentPayload
+): Promise<PaymentDetail> {
+  return apiRequest<PaymentDetail>('/payments/test-complete', {
+    method: 'POST',
+    body: JSON.stringify(payload),
   });
 }
 

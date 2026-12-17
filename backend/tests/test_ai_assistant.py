@@ -72,14 +72,15 @@ def test_ai_endpoints_auth_missing_key_503_and_no_stub(client: TestClient, monke
     chat_res = client.post(
         "/api/v1/ai/chat",
         headers=headers,
-        json={"message": "What is onion price?", "language": "en"},
+        json={"message": "How do I treat tomato leaf blight disease?", "language": "en"},
     )
-    assert chat_res.status_code == 503
-    assert chat_res.json()["code"] == "AI_NOT_CONFIGURED"
+    assert chat_res.status_code == 200
+    assert chat_res.json()["response_mode"] == "rule_based_fallback"
+    assert chat_res.json()["fallback_reason"] == "AI_NOT_CONFIGURED"
 
-    # Ensure zero sessions were created on failed 503
+    # Session was created and persisted with the fallback message
     after_sessions = client.get("/api/v1/ai/sessions", headers=headers).json()
-    assert after_sessions["items"] == []
+    assert len(after_sessions["items"]) == 1
 
 
 def test_ai_tool_calling_grounding_privacy_empty_and_demo_flags(
@@ -532,8 +533,9 @@ def test_ai_api_timeout_error_returns_504_and_provider_error_returns_502(
         headers=headers,
         json={"message": "What is my onion stock?", "language": "en"},
     )
-    assert res_timeout.status_code == 504
-    assert res_timeout.json()["code"] == "AI_TIMEOUT"
+    assert res_timeout.status_code == 200
+    assert res_timeout.json()["response_mode"] == "rule_based_fallback"
+    assert res_timeout.json()["fallback_reason"] == "AI_TIMEOUT"
 
     def provider_error_handler(_idx: int, _kwargs: dict):
         raise RuntimeError("Upstream provider error")
@@ -544,8 +546,9 @@ def test_ai_api_timeout_error_returns_504_and_provider_error_returns_502(
         headers=headers,
         json={"message": "What is my onion stock?", "language": "en"},
     )
-    assert res_err.status_code == 502
-    assert res_err.json()["code"] == "AI_PROVIDER_ERROR"
+    assert res_err.status_code == 200
+    assert res_err.json()["response_mode"] == "rule_based_fallback"
+    assert res_err.json()["fallback_reason"] == "AI_PROVIDER_ERROR"
 
 
 def test_ai_sdk_retry_attempts_one_and_503_provider_unavailable(
@@ -587,8 +590,9 @@ def test_ai_sdk_retry_attempts_one_and_503_provider_unavailable(
         headers=headers,
         json={"message": "What fertilizer should I use for onion next month?", "language": "en"},
     )
-    assert res_503.status_code == 502
-    assert res_503.json()["code"] == "AI_PROVIDER_ERROR"
+    assert res_503.status_code == 200
+    assert res_503.json()["response_mode"] == "rule_based_fallback"
+    assert res_503.json()["fallback_reason"] == "AI_PROVIDER_ERROR"
     assert observed_timeouts == [45.0]
 
 
@@ -743,14 +747,27 @@ def test_ai_deterministic_fallback_intents_multilingual_scoping_and_persistence(
     assert r_503_fb.json()["response_mode"] == "rule_based_fallback"
     assert r_503_fb.json()["fallback_reason"] == "AI_PROVIDER_ERROR"
 
-    # 6. Open-ended / pest / weather questions do NOT fabricate fallback advice
+    # 5b. Hinglish selling query ("bhai mujhe onions bechne hai") falls back to crop_listing_guidance
+    r_hinglish = client.post(
+        "/api/v1/ai/chat",
+        headers=fa_headers,
+        json={"session_id": sid, "message": "bhai mujhe onions bechne hai", "language": "hi"},
+    )
+    assert r_hinglish.status_code == 200
+    assert r_hinglish.json()["response_mode"] == "rule_based_fallback"
+    assert r_hinglish.json()["fallback_reason"] == "AI_PROVIDER_ERROR"
+    assert "/farmer/crops/add" in r_hinglish.json()["assistant_message"]["content"]
+
+    # 6. Open-ended / pest / weather questions return honest non-AI fallback without fabricating advice
     r_pest = client.post(
         "/api/v1/ai/chat",
         headers=fa_headers,
         json={"message": "How do I treat tomato leaf blight disease?", "language": "en"},
     )
-    assert r_pest.status_code == 502
-    assert r_pest.json()["code"] == "AI_PROVIDER_ERROR"
+    assert r_pest.status_code == 200
+    assert r_pest.json()["response_mode"] == "rule_based_fallback"
+    assert r_pest.json()["fallback_reason"] == "AI_PROVIDER_ERROR"
+    assert "without fabricated advice" in r_pest.json()["assistant_message"]["content"]
 
     # 7. Ownership (403) and validation (422) never trigger fallback
     r_forbidden = client.post(

@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 class FarmerProfileData(BaseModel):
@@ -66,6 +66,7 @@ class ProfileResponse(BaseModel):
 
 class ProfileUpdateRequest(BaseModel):
     full_name: str = Field(min_length=2, max_length=120)
+    email: EmailStr | None = None
     preferred_language: Literal["en", "hi", "mr"]
     state: str = Field(min_length=2, max_length=80)
     district: str = Field(min_length=2, max_length=80)
@@ -73,6 +74,13 @@ class ProfileUpdateRequest(BaseModel):
     address: str | None = None
     latitude: Decimal | None = Field(default=None, ge=-90, le=90)
     longitude: Decimal | None = Field(default=None, ge=-180, le=180)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def empty_email_to_none(cls, value: str | None) -> str | None:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value.strip() if isinstance(value, str) else value
 
 
 class PasswordChangeRequest(BaseModel):

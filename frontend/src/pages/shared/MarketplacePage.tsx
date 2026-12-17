@@ -22,10 +22,12 @@ import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { CropImage } from '../../components/ui/CropImage';
 import { DemoDataBadge } from '../../components/ui/DemoDataBadge';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { LiveSyncPill } from '../../components/ui/LiveSyncPill';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { SearchBar } from '../../components/ui/SearchBar';
 import { CardGridSkeleton } from '../../components/ui/Skeleton';
 import { useLanguage } from '../../context/LanguageContext';
+import { useLivePolling } from '../../hooks/useLivePolling';
 import { getMarketplaceDetailPath } from '../../routes/routeConfig';
 import { formatINR } from '../../utils/formatters';
 
@@ -160,15 +162,17 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({ role }) => {
     t.marketplace,
   ]);
 
-  const fetchMarketplace = useCallback(async () => {
+  const fetchMarketplace = useCallback(async (silent = false) => {
     if (rangeValidationError) {
       setLoading(false);
       setError(rangeValidationError);
       return;
     }
 
-    setLoading(true);
-    setError(null);
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const [cropsRes, categoriesRes] = await Promise.all([
         getMarketplaceCrops({
@@ -192,9 +196,13 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({ role }) => {
       setTotalPages(cropsRes.total_pages);
       setLiveCategories(categoriesRes);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : t.marketplace.loadError);
+      if (!silent) {
+        setError(err instanceof ApiError ? err.message : t.marketplace.loadError);
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, [
     rangeValidationError,
@@ -212,9 +220,14 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({ role }) => {
     t.marketplace.loadError,
   ]);
 
+  const { lastUpdatedAt, isSyncing, markSynced } = useLivePolling(
+    () => fetchMarketplace(true),
+    { intervalMs: 20000, enabled: !rangeValidationError }
+  );
+
   useEffect(() => {
-    void fetchMarketplace();
-  }, [fetchMarketplace]);
+    void fetchMarketplace(false).then(() => markSynced());
+  }, [fetchMarketplace, markSynced]);
 
   const handleResetFilters = () => {
     setSearchInput('');
@@ -303,6 +316,7 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({ role }) => {
         subtitle={
           role === 'buyer' ? t.marketplace.buyerSubtitle : t.marketplace.farmerSubtitle
         }
+        actions={<LiveSyncPill lastUpdatedAt={lastUpdatedAt} isSyncing={isSyncing} />}
       />
 
       <div className="space-y-4">

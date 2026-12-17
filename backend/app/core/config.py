@@ -65,6 +65,8 @@ class Settings(BaseSettings):
     # Phase 10 / 11: Security Hardening, Trusted Proxies & Distributed Rate Limiting
     MAX_REQUEST_BODY_BYTES: int = Field(default=1_048_576, gt=0)
     MAX_CSV_UPLOAD_BYTES: int = Field(default=2_097_152, gt=0)
+    MAX_CROP_IMAGE_UPLOAD_BYTES: int = Field(default=5_242_880, gt=0)
+    UPLOAD_DIR: str = "uploads"
     RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_BACKEND: Literal["auto", "memory", "redis"] = "auto"
     RATE_LIMIT_FAIL_MODE: Literal["open", "closed"] = "open"

@@ -52,6 +52,7 @@ export interface ProfileResponse {
 
 export interface ProfileUpdatePayload {
   full_name: string;
+  email?: string | null;
   preferred_language: LanguageCode;
   state: string;
   district: string;

@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, Crosshair, Loader2, Plus, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Crosshair, ImagePlus, Loader2, Plus, Upload, X } from 'lucide-react';
 import { ApiError } from '../../api/client';
-import { createCrop } from '../../api/crops';
+import { createCrop, uploadCropImage } from '../../api/crops';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
-import { CropImage } from '../../components/ui/CropImage';
+import { CropImage, resolveCropMediaUrl } from '../../components/ui/CropImage';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -55,6 +55,8 @@ export const AddCropPage: React.FC = () => {
   });
   const [imageInput, setImageInput] = useState('');
   const [imageUrls, setImageUrls] = useState<string[]>([]);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [apiError, setApiError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -115,6 +117,56 @@ export const AddCropPage: React.FC = () => {
       delete next.imageInput;
       return next;
     });
+  };
+
+  const handleFileSelected = async (
+    event: React.ChangeEvent<HTMLInputElement>,
+    replacePrimary = false
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+    if (!allowed.includes(file.type)) {
+      setErrors((prev) => ({
+        ...prev,
+        imageInput: 'Unsupported file type. Please choose a JPEG, PNG, or WebP image.',
+      }));
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setErrors((prev) => ({
+        ...prev,
+        imageInput: 'Image file must be 5 MB or smaller.',
+      }));
+      return;
+    }
+    if (!replacePrimary && imageUrls.length >= 5) {
+      setErrors((prev) => ({ ...prev, imageInput: t.crops.maxPhotosError }));
+      return;
+    }
+
+    setUploadingImage(true);
+    setErrors((prev) => {
+      const next = { ...prev };
+      delete next.imageInput;
+      return next;
+    });
+    try {
+      const uploaded = await uploadCropImage(file);
+      setImageUrls((prev) =>
+        replacePrimary && prev.length > 0 ? [uploaded.url, ...prev.slice(1)] : [...prev, uploaded.url]
+      );
+      showToast({ type: 'success', title: 'Crop photo uploaded' });
+    } catch (err) {
+      setErrors((prev) => ({
+        ...prev,
+        imageInput: err instanceof ApiError ? err.message : 'Failed to upload crop photo.',
+      }));
+    } finally {
+      setUploadingImage(false);
+    }
   };
 
   const handleSubmit = async (event: React.FormEvent) => {
@@ -444,8 +496,36 @@ export const AddCropPage: React.FC = () => {
 
         <div>
           <label htmlFor="crop-image-url" className="mb-1 block text-xs font-bold text-slate-700">
-            Produce Photo URLs (Optional, max 5)
+            Produce Photos (Optional, max 5)
           </label>
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={(e) => void handleFileSelected(e, false)}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={uploadingImage || imageUrls.length >= 5}
+              onClick={() => fileInputRef.current?.click()}
+              className="mm-btn-secondary px-4"
+            >
+              {uploadingImage ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>{t.crops.uploadingPhoto}</span>
+                </>
+              ) : (
+                <>
+                  <Upload className="h-4 w-4" />
+                  <span>{t.crops.uploadPhotoBtn}</span>
+                </>
+              )}
+            </button>
+            <span className="text-[11px] text-slate-500">{t.crops.uploadPhotoHint}</span>
+          </div>
           <div className="flex gap-2">
             <input
               id="crop-image-url"
@@ -462,21 +542,30 @@ export const AddCropPage: React.FC = () => {
           </div>
           {errors.imageInput && <p className="mt-1 text-xs text-red-600">{errors.imageInput}</p>}
           {imageUrls.length > 0 && (
-            <div className="mt-2 flex flex-wrap gap-2">
-              {imageUrls.map((url) => (
-                <span
-                  key={url}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-forest-200 bg-forest-50 px-2.5 py-1 text-xs font-medium text-forest-900"
+            <div className="mt-3 flex flex-wrap gap-2.5">
+              {imageUrls.map((url, idx) => (
+                <div
+                  key={`${url}-${idx}`}
+                  className="group relative flex items-center gap-2 rounded-xl border border-forest-200 bg-forest-50 p-1.5 pr-2 text-xs font-medium text-forest-900"
                 >
-                  <span className="max-w-[200px] truncate">{url}</span>
+                  <img
+                    src={resolveCropMediaUrl(url)}
+                    alt={`Crop photo ${idx + 1}`}
+                    className="h-10 w-10 rounded-lg object-cover"
+                  />
+                  <span className="max-w-[140px] truncate">
+                    {idx === 0 ? 'Primary photo' : `Photo ${idx + 1}`}
+                  </span>
                   <button
                     type="button"
-                    onClick={() => setImageUrls((prev) => prev.filter((item) => item !== url))}
-                    aria-label="Remove image URL"
+                    onClick={() => setImageUrls((prev) => prev.filter((_, i) => i !== idx))}
+                    aria-label={t.crops.removePhoto}
+                    title={t.crops.removePhoto}
+                    className="rounded-md p-1 text-slate-500 hover:bg-red-50 hover:text-red-600"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
-                </span>
+                </div>
               ))}
             </div>
           )}
@@ -500,6 +589,17 @@ export const AddCropPage: React.FC = () => {
               <p className="text-xs text-slate-600">
                 {imageUrls.length > 0 ? t.crops.previewUploadedNote : t.crops.previewIllustrativeNote}
               </p>
+              {imageUrls.length > 0 && (
+                <button
+                  type="button"
+                  disabled={uploadingImage}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-forest hover:underline"
+                >
+                  <ImagePlus className="h-3.5 w-3.5" />
+                  <span>{t.crops.uploadPhotoBtn}</span>
+                </button>
+              )}
             </div>
           </div>
         </div>

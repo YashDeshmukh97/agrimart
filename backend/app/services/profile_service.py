@@ -1,4 +1,5 @@
 from fastapi import status
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppException
@@ -57,6 +58,23 @@ def update_base_profile(
     db: Session, user: User, payload: ProfileUpdateRequest
 ) -> ProfileResponse:
     """Update shared user profile attributes."""
+    if "email" in payload.model_fields_set:
+        normalized_email = payload.email.strip().lower() if payload.email else None
+        if normalized_email is not None:
+            existing = db.scalar(
+                select(User).where(
+                    func.lower(User.email) == normalized_email,
+                    User.id != user.id,
+                )
+            )
+            if existing is not None:
+                raise AppException(
+                    detail="This email address is already registered to another account.",
+                    code="EMAIL_ALREADY_EXISTS",
+                    status_code=status.HTTP_409_CONFLICT,
+                )
+        user.email = normalized_email
+
     user.full_name = payload.full_name.strip()
     user.preferred_language = payload.preferred_language
     user.state = payload.state.strip()

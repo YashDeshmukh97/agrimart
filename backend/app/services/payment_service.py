@@ -5,7 +5,7 @@ import json
 import math
 import threading
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import status
 from sqlalchemy import func, or_, select, text
@@ -31,6 +31,7 @@ from app.schemas.payment import (
     PaymentRefundResponse,
     PaymentSummaryResponse,
     RecordPaymentFailureRequest,
+    TestCompletePaymentRequest,
     VerifyPaymentRequest,
     WebhookAckResponse,
 )
@@ -749,7 +750,6 @@ def verify_order_payment(
     # Idempotent short-circuit if already verified and captured
     if payment.status in CAPTURED_LIKE_STATUSES and payment.gateway_payment_id == payload.razorpay_payment_id.strip():
         return _to_payment_detail(_load_hydrated_payment_or_404(db, payment.id))
-
     # 1. Verify HMAC-SHA256 checkout signature
     sig_valid = provider.verify_payment_signature(
         gateway_order_id=payload.razorpay_order_id.strip(),
@@ -887,7 +887,6 @@ def verify_order_payment(
     db.commit()
     return _to_payment_detail(_load_hydrated_payment_or_404(db, payment.id))
 
-
 def record_payment_failure(
     db: Session,
     *,
@@ -940,6 +939,305 @@ def record_payment_failure(
         )
         db.commit()
 
+    return _to_payment_detail(_load_hydrated_payment_or_404(db, payment.id))
+
+
+def _require_test_payment_mode() -> None:
+    if settings.PAYMENT_MODE != "test" or settings.PAYMENT_ALLOW_LIVE:
+        raise AppException(
+            detail=(
+                "Test checkout simulation is only available when PAYMENT_MODE='test' "
+                "and PAYMENT_ALLOW_LIVE=false."
+            ),
+            code="TEST_PAYMENT_DISABLED",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+
+
+def test_initiate_order_payment(
+    db: Session,
+    *,
+    buyer: User,
+    order_id: UUID,
+    payload: InitiatePaymentRequest | None = None,
+    header_idempotency_key: str | None = None,
+) -> InitiatePaymentResponse:
+    """Initiate a local test-mode checkout attempt without calling external Razorpay APIs."""
+    _require_test_payment_mode()
+    order, existing_payments = _lock_order_and_payments(db, order_id)
+
+    if order.buyer_id != buyer.id:
+        raise AppException(
+            detail="You do not have permission to initiate payment for another buyer's order.",
+            code="FORBIDDEN",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+
+    if order.status == "cancelled":
+        raise AppException(
+            detail="Cancelled orders cannot accept new payments.",
+            code="ORDER_CANCELLED",
+            status_code=status.HTTP_409_CONFLICT,
+        )
+
+    if order.status == "completed":
+        raise AppException(
+            detail="Completed orders cannot initiate a new payment checkout.",
+            code="ORDER_ALREADY_COMPLETED",
+            status_code=status.HTTP_409_CONFLICT,
+        )
+
+    primary_capture = next((p for p in existing_payments if p.is_primary_capture), None)
+    if primary_capture is not None or order.payment_status in (
+        "paid",
+        "refund_pending",
+        "partially_refunded",
+        "refunded",
+    ):
+        raise AppException(
+            detail="This order has already been paid.",
+            code="ORDER_ALREADY_PAID",
+            status_code=status.HTTP_409_CONFLICT,
+        )
+
+    idem_key = _clean_text(
+        (payload.idempotency_key if payload else None) or header_idempotency_key
+    )
+    if idem_key is not None:
+        idem_match = db.scalar(
+            select(Payment).where(Payment.idempotency_key == idem_key)
+        )
+        if idem_match is not None:
+            if idem_match.order_id != order.id or idem_match.buyer_id != buyer.id:
+                raise AppException(
+                    detail="Idempotency key already belongs to another payment.",
+                    code="IDEMPOTENCY_KEY_CONFLICT",
+                    status_code=status.HTTP_409_CONFLICT,
+                )
+            if (
+                idem_match.status in ACTIVE_UNPAID_ATTEMPT_STATUSES
+                and idem_match.gateway_order_id
+                and idem_match.gateway_order_id.startswith("demo_order_")
+            ):
+                return InitiatePaymentResponse(
+                    payment_id=idem_match.id,
+                    payment_reference=idem_match.payment_reference,
+                    order_id=order.id,
+                    order_number=order.order_number,
+                    provider="razorpay",
+                    mode="test",
+                    gateway_key_id="demo_test_key",
+                    gateway_order_id=idem_match.gateway_order_id,
+                    amount=idem_match.amount,
+                    amount_paise=idem_match.amount_paise,
+                    currency=idem_match.currency,  # type: ignore[arg-type]
+                    status=idem_match.status,  # type: ignore[arg-type]
+                    buyer_name=buyer.full_name,
+                    description=f"Agrimart Test Checkout • Order {order.order_number} ({order.crop_name})",
+                )
+
+    currency = settings.PAYMENT_CURRENCY
+    if currency != "INR":
+        raise AppException(
+            detail=f"Unsupported payment currency '{currency}'.",
+            code="UNSUPPORTED_CURRENCY",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    expected_amount = order.total_amount.quantize(Decimal("0.01"))
+    expected_paise = to_paise(expected_amount)
+
+    reusable_attempt = next(
+        (
+            p
+            for p in reversed(existing_payments)
+            if p.status in ACTIVE_UNPAID_ATTEMPT_STATUSES
+            and p.gateway_order_id
+            and p.gateway_order_id.startswith("demo_order_")
+            and p.amount_paise == expected_paise
+            and p.currency == currency
+        ),
+        None,
+    )
+    if reusable_attempt is not None:
+        return InitiatePaymentResponse(
+            payment_id=reusable_attempt.id,
+            payment_reference=reusable_attempt.payment_reference,
+            order_id=order.id,
+            order_number=order.order_number,
+            provider="razorpay",
+            mode="test",
+            gateway_key_id="demo_test_key",
+            gateway_order_id=reusable_attempt.gateway_order_id or "",
+            amount=reusable_attempt.amount,
+            amount_paise=reusable_attempt.amount_paise,
+            currency=reusable_attempt.currency,  # type: ignore[arg-type]
+            status=reusable_attempt.status,  # type: ignore[arg-type]
+            buyer_name=buyer.full_name,
+            description=f"Agrimart Test Checkout • Order {order.order_number} ({order.crop_name})",
+        )
+
+    payment_ref = _next_sequence_reference(
+        db,
+        seq_name="payment_reference_seq",
+        model_cls=Payment,
+        col_attr=Payment.payment_reference,
+        prefix="PAY",
+    )
+    demo_order_id = f"demo_order_{uuid4().hex[:16]}"
+
+    payment = Payment(
+        payment_reference=payment_ref,
+        order_id=order.id,
+        buyer_id=buyer.id,
+        provider="razorpay",
+        gateway_order_id=demo_order_id,
+        amount=expected_amount,
+        amount_paise=expected_paise,
+        currency=currency,
+        status="created",
+        is_primary_capture=False,
+        needs_reconciliation=False,
+        gateway_signature_verified=False,
+        gateway_response_ref={
+            "demo_mode": True,
+            "order_id": demo_order_id,
+            "status": "created",
+            "note": "Test / Demo Payment (No real money charged)",
+        },
+        idempotency_key=idem_key,
+    )
+    db.add(payment)
+    db.commit()
+    db.refresh(payment)
+
+    return InitiatePaymentResponse(
+        payment_id=payment.id,
+        payment_reference=payment.payment_reference,
+        order_id=order.id,
+        order_number=order.order_number,
+        provider="razorpay",
+        mode="test",
+        gateway_key_id="demo_test_key",
+        gateway_order_id=demo_order_id,
+        amount=payment.amount,
+        amount_paise=payment.amount_paise,
+        currency=payment.currency,  # type: ignore[arg-type]
+        status=payment.status,  # type: ignore[arg-type]
+        buyer_name=buyer.full_name,
+        description=f"Agrimart Test Checkout • Order {order.order_number} ({order.crop_name})",
+    )
+
+
+def test_complete_order_payment(
+    db: Session,
+    *,
+    buyer: User,
+    payload: TestCompletePaymentRequest,
+) -> PaymentDetailResponse:
+    """Complete a test-mode checkout attempt with simulated success or failure."""
+    _require_test_payment_mode()
+    gw_order_id = payload.gateway_order_id.strip()
+
+    payment_lookup = db.scalar(
+        select(Payment).where(Payment.gateway_order_id == gw_order_id)
+    )
+    if payment_lookup is None:
+        raise AppException(
+            detail="No matching test payment attempt found.",
+            code="PAYMENT_NOT_FOUND",
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
+
+    order, order_payments = _lock_order_and_payments(db, payment_lookup.order_id)
+    payment = next(p for p in order_payments if p.id == payment_lookup.id)
+
+    if payment.buyer_id != buyer.id or order.buyer_id != buyer.id:
+        raise AppException(
+            detail="You do not have permission to complete another buyer's payment.",
+            code="FORBIDDEN",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+
+    if not gw_order_id.startswith("demo_order_"):
+        raise AppException(
+            detail="Only test-mode demo payment attempts can use test checkout completion.",
+            code="INVALID_TEST_PAYMENT",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    # Idempotent short-circuit if this attempt was already captured
+    if payment.status in CAPTURED_LIKE_STATUSES:
+        if payload.outcome == "success":
+            return _to_payment_detail(_load_hydrated_payment_or_404(db, payment.id))
+        raise AppException(
+            detail="This payment has already been captured and cannot be marked failed.",
+            code="ORDER_ALREADY_PAID",
+            status_code=status.HTTP_409_CONFLICT,
+        )
+
+    if any(p.is_primary_capture for p in order_payments) or order.payment_status in (
+        "paid",
+        "refund_pending",
+        "partially_refunded",
+        "refunded",
+    ):
+        raise AppException(
+            detail="This order has already been paid.",
+            code="ORDER_ALREADY_PAID",
+            status_code=status.HTTP_409_CONFLICT,
+        )
+
+    if payload.outcome == "success":
+        demo_tx_id = f"DEMO_PAY_{uuid4().hex[:16].upper()}"
+        _apply_verified_capture(
+            db,
+            order=order,
+            all_order_payments=order_payments,
+            payment=payment,
+            gateway_payment_id=demo_tx_id,
+            gateway_order_id=gw_order_id,
+            payment_method=f"demo_{payload.payment_method}",
+            sanitized_payload={
+                "demo_mode": True,
+                "id": demo_tx_id,
+                "order_id": gw_order_id,
+                "method": f"demo_{payload.payment_method}",
+                "status": "captured",
+                "amount": payment.amount_paise,
+                "currency": payment.currency,
+            },
+            signature_verified=True,
+            actor_user=buyer,
+            actor_role="buyer",
+            source_label="test checkout simulation",
+        )
+        db.commit()
+        return _to_payment_detail(_load_hydrated_payment_or_404(db, payment.id))
+
+    # Simulated failure: mark attempt failed without corrupting order state
+    failure_msg = (
+        _clean_text(payload.failure_reason)
+        or "Simulated payment failure in Agrimart Test Checkout (no real money charged)."
+    )
+    payment.status = "failed"
+    payment.payment_method = f"demo_{payload.payment_method}"
+    payment.failure_code = "DEMO_PAYMENT_FAILED"
+    payment.failure_reason = failure_msg
+    if order.payment_status in ("pending", "failed", "pending_not_integrated"):
+        order.payment_status = "failed"
+        db.add(order)
+    db.add(payment)
+    _create_notification_once(
+        db,
+        user_id=buyer.id,
+        notif_type="payment_failed",
+        title=f"Test payment failed for {order.order_number}",
+        message=failure_msg,
+        reference_type="payment",
+        reference_id=payment.id,
+    )
+    db.commit()
     return _to_payment_detail(_load_hydrated_payment_or_404(db, payment.id))
 
 

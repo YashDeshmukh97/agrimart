@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle, KeyRound, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
+import { AlertCircle, KeyRound, Loader2, RefreshCw } from 'lucide-react';
 import { BuyerBusinessType, logoutAllSessions } from '../../api/auth';
 import { ApiError } from '../../api/client';
 import {
@@ -19,14 +19,13 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useToast } from '../../context/ToastContext';
 import { ROUTES } from '../../routes/routeConfig';
 import { LanguageCode, UserRole } from '../../types';
-import { formatStatusLabel, getStatusBadgeStyle } from '../../utils/formatters';
 
 interface ProfilePageProps {
   role: UserRole;
 }
 
 export const ProfilePage: React.FC<ProfilePageProps> = ({ role }) => {
-  const { t, language, setLanguage } = useLanguage();
+  const { t, setLanguage } = useLanguage();
   const { setAuthenticatedUser, logout } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -37,6 +36,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ role }) => {
 
   // Base Profile Form
   const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
   const [preferredLanguage, setPreferredLanguage] = useState<LanguageCode>('en');
   const [stateName, setStateName] = useState('');
   const [district, setDistrict] = useState('');
@@ -69,6 +69,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ role }) => {
   const hydrateForms = useCallback((data: ProfileResponse) => {
     setProfile(data);
     setFullName(data.full_name);
+    setEmail(data.email ?? '');
     setPreferredLanguage(data.preferred_language);
     setStateName(data.state);
     setDistrict(data.district);
@@ -125,10 +126,21 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ role }) => {
       return;
     }
 
+    const trimmedEmail = email.trim();
+    if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      showToast({
+        type: 'error',
+        title: 'Validation Error',
+        description: 'Please enter a valid email address.',
+      });
+      return;
+    }
+
     setSavingBase(true);
     try {
       const updated = await updateBaseProfile({
         full_name: fullName.trim(),
+        email: trimmedEmail || null,
         preferred_language: preferredLanguage,
         state: stateName.trim(),
         district: district.trim(),
@@ -346,12 +358,6 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ role }) => {
                 <span className="rounded-lg bg-forest-50 px-3 py-1 text-xs font-bold uppercase text-forest">
                   {profile.role} Account
                 </span>
-                <span
-                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold ${getStatusBadgeStyle(profile.verification_status)}`}
-                >
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  <span>{formatStatusLabel(profile.verification_status, language)}</span>
-                </span>
               </div>
 
               <h2 className="mt-4 text-lg font-extrabold text-forest-900">{profile.full_name}</h2>
@@ -472,6 +478,21 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ role }) => {
                     <option value="mr">मराठी (Marathi)</option>
                   </select>
                 </div>
+              </div>
+
+              <div>
+                <label htmlFor="prof-email" className="mb-1 block text-xs font-bold text-slate-700">
+                  {t.profile.email}
+                </label>
+                <input
+                  id="prof-email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="farmer@example.com"
+                  className="mm-input"
+                />
+                <p className="mt-1 text-[11px] text-slate-500">{t.profile.emailHint}</p>
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

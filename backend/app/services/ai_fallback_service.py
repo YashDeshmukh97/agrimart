@@ -26,7 +26,9 @@ _OUT_OF_SCOPE_PATTERNS = re.compile(
 )
 
 _CROP_LISTING_FALLBACK_PATTERN = re.compile(
-    r"\b(add\s+(?:a\s+|new\s+)?crop|list\s+(?:a\s+|my\s+)?crop|create\s+(?:a\s+)?(?:crop\s+)?listing|publish\s+(?:a\s+)?crop|sell\s+my\s+crop)\b"
+    r"\b(add\s+(?:a\s+|new\s+)?crop|list\s+(?:a\s+|my\s+)?crop|create\s+(?:a\s+)?(?:crop\s+)?listing|publish\s+(?:a\s+)?crop|sell\s+(?:my\s+)?crop|want\s+to\s+sell|how\s+to\s+sell)\b"
+    r"|\b(?:bechne|bechna|bechni)\s+(?:hai|hain|h|chahta|chahti)\b"
+    r"|\b(?:fasal|crop|pyaz|pyaaz|onion|onions|tamatar|tomato|aloo|potato|gehu|wheat|soybean|cotton|haldi|turmeric)\b.*\b(?:bechne|bechna|bechni|sell|list)\b"
     r"|फसल\s*(?:को\s*)?(?:सूचीबद्ध|लिस्ट|जोड़|बेच)"
     r"|पीक\s*(?:नोंद|जोड|विक)"
     r"|crop\s+(?:ko\s+)?list\s+karna",
@@ -65,7 +67,7 @@ _INTENT_PATTERNS: list[tuple[SupportedIntent, re.Pattern[str]]] = [
     (
         "mandi_prices",
         re.compile(
-            r"\b(mandi\s+price|mandi\s+prices|mandi\s+rate|mandi\s+rates|apmc\s+price|market\s+price|market\s+prices|crop\s+price|bhav)\b"
+            r"\b(mandi\s+price|mandi\s+prices|mandi\s+rate|mandi\s+rates|apmc\s+price|market\s+price|market\s+prices|crop\s+price|bhav|mandi\s+bhav|kya\s+bhav|kya\s+rate)\b"
             r"|मंडी\s*(?:भाव|दर|दाम|कीमत)"
             r"|मंडी(?:चे)?\s*(?:भाव|दर)|बाजार\s*भाव|बाजारभाव",
             re.IGNORECASE,
@@ -330,4 +332,45 @@ def execute_deterministic_intent(
         tool_calls_used=[tool_name],
         data_sources=[dict(source_meta)],
         contains_demo_data=bool(source_meta.get("contains_demo_data", False)),
+    )
+
+
+def build_general_fallback_outcome(language: LanguageCode) -> DeterministicFallbackOutcome:
+    """Return an honest non-AI guidance message when Gemini is unavailable and no specific intent matched."""
+    if language == "hi":
+        content = (
+            "लाइव Gemini AI सेवा अभी उपलब्ध नहीं है, इसलिए यह नियम-आधारित सारांश (Non-AI) दिखाया जा रहा है।\n"
+            "मैं अभी आपके Agrimart डेटाबेस से इन विषयों पर सटीक जानकारी दे सकता हूँ:\n"
+            "- मेरी फसलें: 'मेरी फसलें दिखाओ'\n"
+            "- मंडी भाव: 'मंडी भाव दिखाओ'\n"
+            "- खरीदार मांग: 'खरीदार मांग दिखाओ'\n"
+            "- सामूहिक बिक्री पूल: 'समूह पूल दिखाओ'\n"
+            "- नई फसल जोड़ना: 'फसल जोड़ें' (/farmer/crops/add) पेज खोलें"
+        )
+    elif language == "mr":
+        content = (
+            "थेट Gemini AI सेवा सध्या उपलब्ध नाही, त्यामुळे हा नियम-आधारित सारांश (Non-AI) दाखवला जात आहे.\n"
+            "मी सध्या तुमच्या Agrimart डेटाबेसमधून या विषयांवर अचूक माहिती देऊ शकतो:\n"
+            "- माझी पिके: 'माझी पिके दाखवा'\n"
+            "- मंडी भाव: 'मंडीचे भाव दाखवा'\n"
+            "- खरेदीदार मागणी: 'बाजारातील मागणी दाखवा'\n"
+            "- गट विक्री पूल: 'गट विक्री दाखवा'\n"
+            "- नवीन पीक नोंदणी: 'पीक जोडा' (/farmer/crops/add) पान उघडा"
+        )
+    else:
+        content = (
+            "Live Gemini AI is currently unavailable, so this is a rule-based summary (Non-AI) without fabricated advice or prices.\n"
+            "You can ask directly about:\n"
+            "- Your crops: \"Show my crops\"\n"
+            "- Verified mandi prices: \"Show mandi prices\"\n"
+            "- Buyer demand: \"Show buyer demand\"\n"
+            "- Group selling pools: \"Show group pools\"\n"
+            "- Publishing a crop: open Add Crop Listing (/farmer/crops/add)"
+        )
+    return DeterministicFallbackOutcome(
+        intent="account_summary",
+        content=content,
+        tool_calls_used=[],
+        data_sources=[],
+        contains_demo_data=False,
     )

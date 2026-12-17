@@ -645,3 +645,117 @@ def test_phase_a2_payment_pagination_with_multiple_refunds(db_session: Session):
             assert set(ids_p1) | set(ids_p2) == set(payment_ids)
             refunded_item = next(i for i in p1["items"] + p2["items"] if i["id"] == payment_ids[0])
             assert Decimal(refunded_item["refunded_amount"]) == Decimal("1200.00")
+
+
+def test_dummy_test_mode_payment_flow_idempotency_and_authorization(
+    client: TestClient, monkeypatch
+):
+    _farmer, buyer, order = _setup_placed_order(client, "9855550081", "9855550082")
+    other_buyer = _register(client, "9855550083", role="buyer")
+    b_hdrs = {"Authorization": f"Bearer {buyer['access_token']}"}
+    other_hdrs = {"Authorization": f"Bearer {other_buyer['access_token']}"}
+
+    # Unauthorized buyer cannot initiate test payment (403)
+    r_unauth = client.post(
+        f"/api/v1/payments/orders/{order['id']}/test-initiate",
+        headers=other_hdrs,
+    )
+    assert r_unauth.status_code == 403
+
+    # Initiate test-mode checkout without Razorpay keys
+    r_init1 = client.post(
+        f"/api/v1/payments/orders/{order['id']}/test-initiate",
+        headers={**b_hdrs, "Idempotency-Key": "test-idem-001"},
+    )
+    assert r_init1.status_code == 200, r_init1.text
+    init1 = r_init1.json()
+    assert init1["mode"] == "test"
+    assert init1["gateway_key_id"] == "demo_test_key"
+    assert init1["gateway_order_id"].startswith("demo_order_")
+    assert Decimal(str(init1["amount"])) == Decimal(str(order["total_amount"]))
+
+    # Unauthorized buyer cannot complete another buyer's test payment (403)
+    r_unauth_comp = client.post(
+        "/api/v1/payments/test-complete",
+        headers=other_hdrs,
+        json={
+            "gateway_order_id": init1["gateway_order_id"],
+            "outcome": "success",
+            "payment_method": "upi",
+        },
+    )
+    assert r_unauth_comp.status_code == 403
+
+    # Simulate failed payment -> marks attempt failed without corrupting order status
+    r_fail = client.post(
+        "/api/v1/payments/test-complete",
+        headers=b_hdrs,
+        json={
+            "gateway_order_id": init1["gateway_order_id"],
+            "outcome": "failed",
+            "payment_method": "card",
+        },
+    )
+    assert r_fail.status_code == 200, r_fail.text
+    assert r_fail.json()["status"] == "failed"
+    assert r_fail.json()["failure_code"] == "DEMO_PAYMENT_FAILED"
+
+    order_after_fail = client.get(f"/api/v1/orders/{order['id']}", headers=b_hdrs).json()
+    assert order_after_fail["payment_status"] == "failed"
+    assert order_after_fail["status"] == order["status"]
+
+    # Retry initiation creates a new test attempt cleanly
+    r_init2 = client.post(
+        f"/api/v1/payments/orders/{order['id']}/test-initiate",
+        headers=b_hdrs,
+    )
+    assert r_init2.status_code == 200, r_init2.text
+    init2 = r_init2.json()
+    assert init2["gateway_order_id"] != init1["gateway_order_id"]
+
+    # Simulate successful payment -> generates DEMO_PAY_... ref and marks order paid
+    r_ok = client.post(
+        "/api/v1/payments/test-complete",
+        headers=b_hdrs,
+        json={
+            "gateway_order_id": init2["gateway_order_id"],
+            "outcome": "success",
+            "payment_method": "upi",
+        },
+    )
+    assert r_ok.status_code == 200, r_ok.text
+    ok_body = r_ok.json()
+    assert ok_body["status"] == "captured"
+    assert ok_body["is_primary_capture"] is True
+    assert ok_body["gateway_payment_id"].startswith("DEMO_PAY_")
+    assert ok_body["payment_method"] == "demo_upi"
+
+    # Idempotent repeat success returns same captured payment without error
+    r_ok_repeat = client.post(
+        "/api/v1/payments/test-complete",
+        headers=b_hdrs,
+        json={
+            "gateway_order_id": init2["gateway_order_id"],
+            "outcome": "success",
+            "payment_method": "upi",
+        },
+    )
+    assert r_ok_repeat.status_code == 200
+    assert r_ok_repeat.json()["gateway_payment_id"] == ok_body["gateway_payment_id"]
+
+    # Subsequent initiate on already-paid order returns 409 ORDER_ALREADY_PAID
+    r_dup_init = client.post(
+        f"/api/v1/payments/orders/{order['id']}/test-initiate",
+        headers=b_hdrs,
+    )
+    assert r_dup_init.status_code == 409
+    assert r_dup_init.json()["code"] == "ORDER_ALREADY_PAID"
+
+    # Live mode strictly blocks test-mode endpoints (403 TEST_PAYMENT_DISABLED)
+    monkeypatch.setattr(settings, "PAYMENT_ALLOW_LIVE", True)
+    r_live = client.post(
+        f"/api/v1/payments/orders/{order['id']}/test-initiate",
+        headers=b_hdrs,
+    )
+    assert r_live.status_code == 403
+    assert r_live.json()["code"] == "TEST_PAYMENT_DISABLED"

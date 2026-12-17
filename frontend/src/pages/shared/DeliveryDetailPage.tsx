@@ -37,11 +37,14 @@ import {
   TransporterSummary,
 } from '../../api/logistics';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
+import { OrderDeliveryStepper } from '../../components/orders/OrderDeliveryStepper';
+import { LiveSyncPill } from '../../components/ui/LiveSyncPill';
 import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
 import { Modal } from '../../components/ui/Modal';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { useLanguage } from '../../context/LanguageContext';
 import { useToast } from '../../context/ToastContext';
+import { useLivePolling } from '../../hooks/useLivePolling';
 import {
   getBuyerOrderDetailPath,
   getFarmerOrderDetailPath,
@@ -90,10 +93,12 @@ export const DeliveryDetailPage: React.FC<DeliveryDetailPageProps> = ({ role }) 
   const [selectedTransporterId, setSelectedTransporterId] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const loadDetail = useCallback(async () => {
+  const loadDetail = useCallback(async (silent = false) => {
     if (!deliveryId) return;
-    setLoading(true);
-    setError(null);
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const data =
         role === 'buyer'
@@ -115,15 +120,24 @@ export const DeliveryDetailPage: React.FC<DeliveryDetailPageProps> = ({ role }) 
         }
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to load delivery.');
+      if (!silent) {
+        setError(err instanceof ApiError ? err.message : 'Unable to load delivery.');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, [deliveryId, role]);
 
+  const { lastUpdatedAt, isSyncing, markSynced } = useLivePolling(
+    () => loadDetail(true),
+    { intervalMs: 20000, enabled: !modalKind }
+  );
+
   useEffect(() => {
-    void loadDetail();
-  }, [loadDetail]);
+    void loadDetail(false).then(() => markSynced());
+  }, [loadDetail, markSynced]);
 
   const closeModal = () => {
     if (submitting) return;
@@ -373,6 +387,7 @@ export const DeliveryDetailPage: React.FC<DeliveryDetailPageProps> = ({ role }) 
                 </div>
 
                 <div className="flex flex-wrap gap-2">
+                  <LiveSyncPill lastUpdatedAt={lastUpdatedAt} isSyncing={isSyncing} />
                   {canAdminAssign && (
                     <button
                       type="button"
@@ -493,6 +508,20 @@ export const DeliveryDetailPage: React.FC<DeliveryDetailPageProps> = ({ role }) 
               </div>
 
               <p className="text-[11px] text-slate-500">{t.logistics.noFakeGpsNote}</p>
+
+              <div className="border-t border-slate-100 pt-3">
+                <OrderDeliveryStepper
+                  deliveryStatus={delivery.status}
+                  hasTransporter={Boolean(delivery.transporter)}
+                  paymentStatus="paid"
+                  timestamps={{
+                    acceptedAt: delivery.created_at,
+                    assignedAt: delivery.transporter_acknowledged_at ?? delivery.scheduled_pickup_at,
+                    pickedUpAt: delivery.pickup_confirmed_at ?? delivery.dispatched_at,
+                    deliveredAt: delivery.delivered_at ?? delivery.completed_at,
+                  }}
+                />
+              </div>
             </div>
 
             {/* Handover & Delivery Proofs */}

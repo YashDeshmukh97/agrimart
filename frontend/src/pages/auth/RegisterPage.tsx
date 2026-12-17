@@ -18,9 +18,15 @@ export const RegisterPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
-  const initialRole = searchParams.get('role') === 'buyer' ? 'buyer' : 'farmer';
+  const roleParam = searchParams.get('role');
+  const initialRole: 'farmer' | 'buyer' | 'transporter' =
+    roleParam === 'buyer'
+      ? 'buyer'
+      : roleParam === 'transporter'
+        ? 'transporter'
+        : 'farmer';
 
-  const [role, setRole] = useState<'farmer' | 'buyer'>(initialRole);
+  const [role, setRole] = useState<'farmer' | 'buyer' | 'transporter'>(initialRole);
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -130,19 +136,23 @@ export const RegisterPage: React.FC = () => {
           <form onSubmit={handleSubmit} noValidate className="space-y-4">
             <div>
               <span className="mb-1.5 block text-xs font-bold text-slate-700">{t.auth.accountRole}</span>
-              <div className="grid grid-cols-2 gap-3">
-                {(['farmer', 'buyer'] as const).map((opt) => (
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                {(['farmer', 'buyer', 'transporter'] as const).map((opt) => (
                   <button
                     key={opt}
                     type="button"
                     onClick={() => setRole(opt)}
-                    className={`min-h-[44px] rounded-xl border px-4 py-2.5 text-sm font-bold capitalize transition ${
+                    className={`min-h-[44px] rounded-xl border px-3 py-2.5 text-sm font-bold capitalize transition ${
                       role === opt
                         ? 'border-forest bg-forest text-white shadow-sm'
                         : 'border-slate-200 bg-white text-slate-700 hover:bg-forest-50'
                     }`}
                   >
-                    {opt === 'farmer' ? t.auth.roleFarmer : t.auth.roleBuyer}
+                    {opt === 'farmer'
+                      ? t.auth.roleFarmer
+                      : opt === 'buyer'
+                        ? t.auth.roleBuyer
+                        : t.auth.roleTransporter}
                   </button>
                 ))}
               </div>

@@ -103,6 +103,21 @@ export function getMyCrops(params: MyCropsQueryParams = {}): Promise<PaginatedCr
   return apiRequest<PaginatedCropsResponse>(`/crops/my${qs ? `?${qs}` : ''}`);
 }
 
+export interface CropImageUploadResponse {
+  url: string;
+  content_type: string;
+  size_bytes: number;
+}
+
+export function uploadCropImage(file: File): Promise<CropImageUploadResponse> {
+  const formData = new FormData();
+  formData.append('file', file);
+  return apiRequest<CropImageUploadResponse>('/crops/upload-image', {
+    method: 'POST',
+    body: formData,
+  });
+}
+
 export function createCrop(payload: CropCreatePayload): Promise<CropListing> {
   return apiRequest<CropListing>('/crops', {
     method: 'POST',

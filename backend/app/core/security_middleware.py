@@ -40,10 +40,12 @@ _CSV_MULTIPART_OVERHEAD_BYTES = 16_384
 
 
 def _max_request_body_bytes(path: str, method: str) -> int:
-    """Return per-route max body size so CSV imports up to MAX_CSV_UPLOAD_BYTES succeed."""
+    """Return per-route max body size so CSV and crop image uploads succeed."""
     prefix = settings.API_V1_PREFIX
     if method == "POST" and path == f"{prefix}/admin/mandi-prices/import-csv":
         return settings.MAX_CSV_UPLOAD_BYTES + _CSV_MULTIPART_OVERHEAD_BYTES
+    if method == "POST" and path == f"{prefix}/crops/upload-image":
+        return settings.MAX_CROP_IMAGE_UPLOAD_BYTES + _CSV_MULTIPART_OVERHEAD_BYTES
     return settings.MAX_REQUEST_BODY_BYTES
 
 

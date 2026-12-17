@@ -24,6 +24,7 @@ import {
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { DemoDataBadge } from '../../components/ui/DemoDataBadge';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { LiveSyncPill } from '../../components/ui/LiveSyncPill';
 import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
 import { Modal } from '../../components/ui/Modal';
 import { PageHeader } from '../../components/ui/PageHeader';
@@ -31,6 +32,7 @@ import { SearchBar } from '../../components/ui/SearchBar';
 import { StatCard } from '../../components/ui/StatCard';
 import { useLanguage } from '../../context/LanguageContext';
 import { useToast } from '../../context/ToastContext';
+import { useLivePolling } from '../../hooks/useLivePolling';
 import { getBuyerOrderDetailPath } from '../../routes/routeConfig';
 import { formatINR, formatStatusLabel, getStatusBadgeStyle } from '../../utils/formatters';
 
@@ -59,9 +61,11 @@ export const BuyerPoolsPage: React.FC = () => {
   const [editingBidId, setEditingBidId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const loadPools = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const loadPools = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const res = await listPools({
         search: search || undefined,
@@ -74,15 +78,24 @@ export const BuyerPoolsPage: React.FC = () => {
       setTotal(res.total);
       setTotalPages(res.total_pages);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to load collective crop pools.');
+      if (!silent) {
+        setError(err instanceof ApiError ? err.message : 'Unable to load collective crop pools.');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, [openForBids, page, search, sortBy]);
 
+  const { lastUpdatedAt, isSyncing, markSynced } = useLivePolling(
+    () => loadPools(true),
+    { intervalMs: 20000, enabled: !selectedPool }
+  );
+
   useEffect(() => {
-    void loadPools();
-  }, [loadPools]);
+    void loadPools(false).then(() => markSynced());
+  }, [loadPools, markSynced]);
 
   const openModal = async (poolId: string) => {
     setLoadingDetail(true);
@@ -188,7 +201,11 @@ export const BuyerPoolsPage: React.FC = () => {
 
   return (
     <DashboardLayout role="buyer">
-      <PageHeader title={t.pools.buyerTitle} subtitle={t.pools.buyerSubtitle} />
+      <PageHeader
+        title={t.pools.buyerTitle}
+        subtitle={t.pools.buyerSubtitle}
+        actions={<LiveSyncPill lastUpdatedAt={lastUpdatedAt} isSyncing={isSyncing} />}
+      />
 
       <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StatCard

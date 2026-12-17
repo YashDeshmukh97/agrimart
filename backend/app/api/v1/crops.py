@@ -1,6 +1,7 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, File, Query, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_roles
@@ -9,6 +10,7 @@ from app.models.user import User
 from app.schemas.common import ErrorResponse, PaginatedResponse
 from app.schemas.crop import (
     CropCreateRequest,
+    CropImageUploadResponse,
     CropListingResponse,
     CropStatus,
     CropStatusUpdateRequest,
@@ -17,6 +19,7 @@ from app.schemas.crop import (
 )
 from app.schemas.profile import MessageResponse
 from app.services import crop_service
+from app.services.storage_service import get_crop_image_storage
 
 router = APIRouter(prefix="/crops", tags=["Crop Management"])
 
@@ -57,6 +60,43 @@ def list_my_crops(
         status_filter=status_filter,
         page=page,
         page_size=page_size,
+    )
+
+
+@router.post(
+    "/upload-image",
+    response_model=CropImageUploadResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        413: {"model": ErrorResponse},
+        415: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+    },
+    summary="Upload a crop photo (JPEG, PNG, WebP up to 5 MB)",
+)
+async def upload_crop_image(
+    file: UploadFile = File(...),
+    _current_user: User = Depends(require_roles("farmer")),
+) -> CropImageUploadResponse:
+    data = await file.read()
+    storage = get_crop_image_storage()
+    url, content_type, size_bytes = storage.save_crop_image(data, file.content_type)
+    return CropImageUploadResponse(url=url, content_type=content_type, size_bytes=size_bytes)
+
+
+@router.get(
+    "/uploads/{filename}",
+    responses={404: {"model": ErrorResponse}},
+    summary="Serve an uploaded crop photo",
+)
+def get_uploaded_crop_image(filename: str) -> FileResponse:
+    storage = get_crop_image_storage()
+    file_path = storage.resolve_crop_image_path(filename)
+    return FileResponse(
+        path=file_path,
+        headers={"Cache-Control": "public, max-age=86400"},
     )
 
 
