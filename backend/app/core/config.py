@@ -126,6 +126,10 @@ class Settings(BaseSettings):
         cleaned = value.strip()
         if not cleaned or "://" not in cleaned:
             raise ValueError("DATABASE_URL must be a valid SQLAlchemy connection URI.")
+        if cleaned.startswith("postgres://"):
+            cleaned = "postgresql+psycopg://" + cleaned[len("postgres://") :]
+        elif cleaned.startswith("postgresql://"):
+            cleaned = "postgresql+psycopg://" + cleaned[len("postgresql://") :]
         return cleaned
 
     @field_validator("TRUSTED_PROXY_CIDRS")
