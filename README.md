@@ -4,6 +4,15 @@
 
 ---
 
+## Live Demo
+
+- **Web App:** https://agrimart.up.railway.app
+- **Backend API (Health Check):** https://agrimart-api.up.railway.app/api/v1/health/ready
+
+> **Note:** The live deployment runs in `PAYMENT_MODE=test` (demo checkout only — no real money is charged).
+
+---
+
 ## 1. Problem Statement & Solution
 
 Smallholder farmers often face fragmented price discovery, middleman opacity, and difficulty fulfilling large bulk buyer orders. **Agrimart** provides:
