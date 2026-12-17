@@ -2,13 +2,17 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import select
 
 from app.api.v1.router import api_v1_router
 from app.core.config import settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import logger
 from app.core.rate_limiter import reset_rate_limiter_cache
+from app.core.security import hash_password
 from app.core.security_middleware import SecurityHardeningMiddleware
+from app.db.session import SessionLocal
+from app.models.user import User
 
 
 @asynccontextmanager
@@ -21,6 +25,29 @@ async def lifespan(_app: FastAPI):
         settings.PAYMENT_MODE,
         settings.LOG_FORMAT,
     )
+    if settings.ADMIN_BOOTSTRAP_PASSWORD.strip():
+        try:
+            with SessionLocal() as db:
+                existing_admin = db.scalar(select(User.id).where(User.role == "admin"))
+                if existing_admin is None:
+                    db.add(
+                        User(
+                            full_name="Agrimart Admin",
+                            phone=settings.ADMIN_BOOTSTRAP_PHONE,
+                            email=settings.ADMIN_BOOTSTRAP_EMAIL,
+                            password_hash=hash_password(settings.ADMIN_BOOTSTRAP_PASSWORD.strip()),
+                            role="admin",
+                            preferred_language="en",
+                            state="Maharashtra",
+                            district="Pune",
+                            verification_status="verified",
+                            is_active=True,
+                        )
+                    )
+                    db.commit()
+                    logger.info("Bootstrapped initial admin account (phone=%s)", settings.ADMIN_BOOTSTRAP_PHONE)
+        except Exception as exc:
+            logger.warning("Admin bootstrap skipped: %s", type(exc).__name__)
     yield
     reset_rate_limiter_cache()
     logger.info("Shutting down %s gracefully", settings.APP_NAME)

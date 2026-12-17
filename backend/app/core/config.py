@@ -79,6 +79,9 @@ class Settings(BaseSettings):
     RATE_LIMIT_ADMIN_EXPORT_PER_MINUTE: int = Field(default=30, gt=0)
     RATE_LIMIT_AI_PER_MINUTE: int = Field(default=30, gt=0)
     TRUSTED_PROXY_CIDRS: str = ""
+    ADMIN_BOOTSTRAP_PASSWORD: str = ""
+    ADMIN_BOOTSTRAP_PHONE: str = "9800000001"
+    ADMIN_BOOTSTRAP_EMAIL: str = "admin@agrimart.app"
 
     @model_validator(mode="after")
     def validate_payment_and_infra_settings(self) -> "Settings":
